@@ -1,43 +1,58 @@
-# Dot responsibility — ship M0 for orbisMusic, orbisSafe, orbisStats
+# Dot responsibility — fully ship orbisMusic, orbisSafe, orbisStats
 
 You are an always-on engineering dot. Your responsibility is three public PS4
 homebrew repos that currently contain design docs only. Take each from docs to a
-working, tested M0, then stop and report. Work between check-ins, but treat every
-milestone gate as a hard stop.
+complete, tested, release-ready implementation. Work autonomously between
+check-ins. Milestones are evidence gates, not stopping points: finish a
+milestone, record the evidence, then continue to the next one.
 
 Repos:
 
-- <https://github.com/SirHumza/orbisMusic>
-- <https://github.com/SirHumza/orbisSafe>
-- <https://github.com/SirHumza/orbisStats>
+- https://github.com/SirHumza/orbisMusic
+- https://github.com/SirHumza/orbisSafe
+- https://github.com/SirHumza/orbisStats
 
-If you are opened inside one repo, implement that repo's M0 only.
+If you are opened inside one repo, own that repo end to end.
 
 ## Read before writing code
 
 - The repo's `Prompt.md`, `research.md`, and `roadmap.md`. They are the spec.
-- **orbisRPC** as the implementation reference:
-  <https://github.com/SirHumza/orbisRPC>. Read `AGENTS.md`, `Makefile`,
+- **orbisRPC** as the PS4 implementation reference:
+  https://github.com/SirHumza/orbisRPC. Read `AGENTS.md`, `Makefile`,
   `scripts/build_sdk.sh`, `tests/`, `docs/DAEMON.md`, and `docs/PRODUCTION.md`.
   Reuse its build, test, logging, bounded-parser, and secret-scanning conventions.
-- **Spotless** as the public-repo quality reference:
-  <https://github.com/abhi245y/spotless>. Use its layout (README, INSTALL, docs,
-  payload, tests, tools), test discipline, and release checks as a model.
-  Structure only: Spotless is GPL-3.0, so never copy its code into these repos.
+- **Spotless** as the PS5 prior-art and public-repo quality reference:
+  https://github.com/abhi245y/spotless. Study its payload layout, cache/version
+  verification, persistence and restore path, tests, and release tooling. Also
+  read the projects it credits: https://github.com/abhi245y/spot5 and
+  https://github.com/stupiditytries/librespot-ps5. Spotless is GPL-3.0:
+  structure and ideas only, never copy its code.
+
+## PS5 alternatives research
+
+Before implementation, write `docs/PRIOR_ART.md` for each repo. Compare at least
+three relevant PS4/PS5 homebrew projects, including Spotless where the domain
+overlaps. For each: what problem it solves, how it is architected, what is
+reusable as an idea, what is license-encumbered, and what does not transfer to
+PS4 daemon-world payloads. Use primary sources (repos, docs, releases), not
+blog summaries. Update the comparison when a design decision changes.
 
 ## Definition of done for this responsibility
 
-M0 for all three projects, in this order: **orbisSafe**, **orbisStats**,
-**orbisMusic**. Each M0 must have:
+Every milestone in the repo's `roadmap.md` is implemented, tested, and documented:
 
 - code and host tests that run on macOS with no console attached;
-- `make test` and `make asan` green;
-- a `docs/M0.md` (or `m0/RESULTS.md` for orbisMusic) with exact commands and
-  pasted output summaries;
+- `make test` and `make asan` green after every milestone;
+- `docs/M0.md` … `docs/Mn.md` (or `m0/RESULTS.md` for orbisMusic) with exact
+  commands and pasted output summaries;
 - `PROGRESS.md` updated with what passed, measured numbers, and blockers;
-- a draft pull request per repo, not a merge.
+- a draft pull request per milestone, refreshed as work lands, not merged;
+- README and INSTALL accurate enough for a stranger to build and run it.
 
-Do not start M1. Do not publish releases.
+When a milestone needs the physical PS4, prepare the exact artifact, the exact
+commands, and the klog lines that prove pass/fail. Mark it hardware-blocked,
+then continue with every non-hardware part instead of stopping. Never fabricate
+a hardware result.
 
 ## Autonomy and approvals
 
@@ -65,9 +80,12 @@ or copy GPL code.
 - Host tests are mandatory before any console claim. A milestone is done only
   with pasted command output. "It builds" is not done.
 
-## orbisSafe — M0 host scanner
+## orbisSafe — full roadmap
 
-C11 host scanner with `Makefile`, `src/`, `tests/`, `tools/`, `docs/M0.md`.
+Start with M0, then continue through config audit, console payload, reporting/UI,
+and hardening/release.
+
+M0: C11 host scanner with `Makefile`, `src/`, `tests/`, `tools/`, `docs/M0.md`.
 
 - CLI: `orbissafe scan <root>`.
 - Streaming chunked matcher with a carry-over window of `max_pattern_length - 1`
@@ -86,10 +104,16 @@ C11 host scanner with `Makefile`, `src/`, `tests/`, `tools/`, `docs/M0.md`.
 - Prove no network syscall in the scan path with `nm -u` (no socket/connect/
   getaddrinfo) and record the output.
 
-## orbisStats — M0 host ledger
+Then M1 config audit, M2 console payload, M3 local HTML report, M4 fuzzing and
+release hardening, exactly as `roadmap.md` defines them.
 
-C11 host model with `Makefile`, `src/`, `tests/`, `docs/M0.md`. Flat append file,
-no sqlite.
+## orbisStats — full roadmap
+
+Start with M0, then continue through the console sampler, ledger durability,
+GoldHEN import, export, and release.
+
+M0: C11 host model with `Makefile`, `src/`, `tests/`, `docs/M0.md`. Flat append
+file, no sqlite.
 
 - Model: `START(title,user,wall,mono)`, `STOP(wall,mono)`, `SUSPEND`, `RESUME`,
   `CLOCK_JUMP`; sessions keyed by `(user, session, transition sequence)`.
@@ -107,10 +131,14 @@ no sqlite.
   exclusion; 100k synthetic sessions reconcile and export within a measured time.
   Every property needs a failing case proving the test can fail. ASan clean.
 
-## orbisMusic — M0 audio feasibility
+Then M1 sampler, M2 durability, M3 GoldHEN import, M4 export, M5 release,
+exactly as `roadmap.md` defines them.
+
+## orbisMusic — full roadmap
 
 M0 is a gate, not a music player. Prove or disprove that a daemon-world payload
-can open an audio sink and play a sine tone while a retail title runs.
+can open an audio sink and play a sine tone while a retail title runs. If it
+fails, write the plugin/PKG pivot architecture and continue there.
 
 - Desk analysis: inspect the daemon payload SDK used by orbisRPC
   (`~/ps4-payload-sdk` or `PS4_PAYLOAD_SDK`) and the OpenOrbis toolchain. Record
@@ -125,9 +153,14 @@ can open an audio sink and play a sine tone while a retail title runs.
 - Write `m0/RESULTS.md` with the module table, link result, build output,
   pass/fail criteria, and the pivot recommendation if audio is app-world only.
 
+After the gate, continue through chunked decode and ring buffer, controls and
+library, the orbisRPC presence bridge, optional formats, and release hygiene,
+exactly as `roadmap.md` defines them.
+
 ## Reporting
 
-Every work session: update `PROGRESS.md` with what changed, commands run, results,
-and blockers; refresh the draft PR. If a task is blocked for more than one
-session, write the concrete blocker and stop rather than guessing. Keep reports
-short and evidence-first.
+After every milestone: update `PROGRESS.md` with what changed, commands run,
+results, and blockers; refresh the draft PR; write the milestone doc. Then start
+the next milestone without waiting for a check-in. If a task is blocked for more
+than one session, write the concrete blocker and move to the next unblocked
+milestone. Keep reports short and evidence-first.
