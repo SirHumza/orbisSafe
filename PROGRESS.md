@@ -12,6 +12,9 @@
 - **M2 host storage gate:** Linux checks passed on tmpfs and ext4 for
   no-clobber link publication, directory flush and lock exclusion.
   [Evidence and remaining acceptance checks](docs/M2_STORAGE.md).
+- **M2 compile-only checks:** bounded native C copy primitive tested on host;
+  the copy and storage probe compile to non-runnable x86-64 FreeBSD
+  objects. [Evidence and compile commands](docs/M2_COMPILE.md).
 - **Next:** M2 console adapter and hardware validation. No PS4 tested or
   touched; no shipping payload or claimed supported firmware. Real-console
   restore and registry writes are not part of this change.

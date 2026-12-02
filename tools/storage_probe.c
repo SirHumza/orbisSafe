@@ -3,13 +3,17 @@
  * entries inside its own new subdirectory of a caller-provided private and
  * empty disposable directory.
  */
+#if !defined(__FreeBSD__)
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
+#if !defined(__FreeBSD__)
 #include <sys/file.h>
+#endif
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
