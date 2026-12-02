@@ -1,3 +1,4 @@
+import fcntl
 import hashlib
 import json
 from pathlib import Path
@@ -45,6 +46,63 @@ class BackupTest(unittest.TestCase):
             z.writestr(safe.MANIFEST, json.dumps(manifest))
             if repeated:
                 z.writestr(safe.MANIFEST, json.dumps(manifest))
+
+    def test_scan_once_deduplicates_and_preserves_old_generation(self):
+        dest = self.root / "backups"
+        dest.mkdir()
+        opts = ["--console", self.binding[0], "--user", self.binding[1],
+                "--title", self.binding[2]]
+        first = self.cli("scan-once", self.from_dir, dest, *opts)
+        self.assertEqual(0, first.returncode, first.stderr)
+        first = json.loads(first.stdout)
+        self.assertEqual("created", first["outcome"])
+        with patch.object(safe, "create_backup", side_effect=AssertionError):
+            again = safe.scan_once(self.from_dir, dest, *self.binding)
+        self.assertEqual("unchanged", again["outcome"])
+        self.assertEqual(first["generation"], again["generation"])
+        (self.from_dir / "nested/save.dat").write_bytes(b"fixture" * 32767 + b"changed")
+        changed = safe.scan_once(self.from_dir, dest, *self.binding)
+        self.assertEqual("created", changed["outcome"])
+        self.assertNotEqual(first["generation"], changed["generation"])
+        self.assertEqual(2, len(list(dest.glob("*.zip"))))
+        for archive in dest.glob("*.zip"):
+            self.assertEqual(archive.stem, safe.snapshot_id(safe.verify_archive(archive)))
+
+    def test_scan_once_busy_and_corrupt_existing_generation(self):
+        dest = self.root / "backups"
+        dest.mkdir()
+        with (dest / ".orbissafe.lock").open("xb") as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertEqual("busy", safe.scan_once(self.from_dir, dest, *self.binding)
+                             ["outcome"])
+        self.assertEqual([], list(dest.glob("*.zip")))
+        first = safe.scan_once(self.from_dir, dest, *self.binding)
+        archive = dest / (first["generation"] + ".zip")
+        archive.write_bytes(b"not an archive")
+        with self.assertRaises((safe.InvalidBackup, zipfile.BadZipFile)):
+            safe.scan_once(self.from_dir, dest, *self.binding)
+        self.assertEqual(b"not an archive", archive.read_bytes())
+
+    def test_scan_once_failed_generation_preserves_previous(self):
+        dest = self.root / "backups"
+        dest.mkdir()
+        first = safe.scan_once(self.from_dir, dest, *self.binding)
+        (self.from_dir / "empty.dat").write_bytes(b"changed")
+        with patch.object(safe, "create_backup", side_effect=OSError):
+            with self.assertRaises(OSError):
+                safe.scan_once(self.from_dir, dest, *self.binding)
+        self.assertEqual([first["generation"] + ".zip"],
+                         [path.name for path in dest.glob("*.zip")])
+        self.assertFalse(list(dest.glob(".orbissafe-stage-*")))
+
+    def test_watch_interval_is_bounded(self):
+        for interval in (9, 3601):
+            response = self.cli("watch", self.from_dir, self.root,
+                                "--interval", interval,
+                                "--console", "test-console", "--user", "test-user",
+                                "--title", "test-title")
+            self.assertEqual(2, response.returncode)
+            self.assertIn("10 to 3600", response.stderr)
 
     def test_roundtrip_multichunk_and_plan_no_writes(self):
         opts = ["--console", self.binding[0], "--user", self.binding[1],

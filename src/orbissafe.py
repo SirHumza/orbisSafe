@@ -2,6 +2,7 @@
 """Host backup/verification for opaque save files; never writes game saves."""
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -9,6 +10,7 @@ from pathlib import Path, PurePosixPath
 import re
 import stat
 import tempfile
+import time
 import zipfile
 
 CHUNK = 64 * 1024
@@ -187,6 +189,63 @@ def create_backup(source, archive, console, user, title):
     return summary(manifest)
 
 
+def snapshot_manifest(source, console, user, title):
+    for value in (console, user, title):
+        identifier(value)
+    entries = walk_saves(source)
+    require(entries, "empty save root")
+    records = []
+    for name, sig in sorted(entries.items()):
+        records.append(dict(path=name, size=sig[2],
+                            sha256=read_regular(source, name, sig, None)))
+    require(walk_saves(source) == entries, "save tree changed during scan")
+    return dict(format=FORMAT, console=console, user=user, title=title, files=records)
+
+
+def snapshot_id(manifest):
+    canonical = json.dumps(manifest, separators=(",", ":"), sort_keys=True)
+    require(len(canonical) <= MAX_MANIFEST, "manifest exceeds supported limits")
+    return hashlib.sha256(canonical.encode("ascii")).hexdigest()
+
+
+def scan_once(source, destination, console, user, title):
+    require(not source.is_symlink() and not destination.is_symlink(),
+            "scan roots cannot be symlinks")
+    source = source.resolve(strict=True)
+    destination = destination.resolve(strict=True)
+    require(destination.is_dir() and source != destination
+            and source not in destination.parents,
+            "backup directory must be outside the save root")
+    flags = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK
+    lock_path = destination / ".orbissafe.lock"
+    fd = os.open(lock_path, flags, 0o600)
+    try:
+        require(stat.S_ISREG(os.fstat(fd).st_mode), "invalid scan lock")
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return {"operation": "scan-once", "outcome": "busy"}
+        current = snapshot_manifest(source, console, user, title)
+        key = snapshot_id(current)
+        archive = destination / (key + ".zip")
+        if archive.exists() or archive.is_symlink():
+            require(verify_archive(archive) == current,
+                    "existing generation does not match expected content")
+            return dict(operation="scan-once", outcome="unchanged",
+                        generation=key, **summary(current))
+        with tempfile.TemporaryDirectory(dir=destination, prefix=".orbissafe-stage-") as stage:
+            staged = Path(stage, "backup.zip")
+            create_backup(source, staged, console, user, title)
+            require(verify_archive(staged) == current,
+                    "save tree changed between scan and backup")
+            os.link(staged, archive)
+        sync_directory(destination)
+        return dict(operation="scan-once", outcome="created",
+                    generation=key, **summary(current))
+    finally:
+        os.close(fd)
+
+
 def unique_pairs(items):
     result = {}
     for key, value in items:
@@ -300,16 +359,40 @@ def main():
     plan = commands.add_parser("restore-plan")
     plan.add_argument("archive", type=Path)
     plan.add_argument("target", type=Path)
-    for command in (backup, plan):
+    scan = commands.add_parser("scan-once")
+    watch = commands.add_parser("watch")
+    for command in (scan, watch):
+        command.add_argument("source", type=Path)
+        command.add_argument("destination", type=Path)
+    watch.add_argument("--interval", type=int, default=60, metavar="SECONDS")
+    for command in (backup, plan, scan, watch):
         for name in ("console", "user", "title"):
             command.add_argument("--" + name, required=True)
     args = parser.parse_args()
+    if args.command == "watch":
+        if not 10 <= args.interval <= 3600:
+            parser.error("--interval must be 10 to 3600 seconds")
+        try:
+            while True:
+                exit_code = run_command(args)
+                if exit_code:
+                    print(json.dumps({"retry_in_seconds": args.interval}), flush=True)
+                time.sleep(args.interval)
+        except KeyboardInterrupt:
+            return 0
+    return run_command(args)
+
+
+def run_command(args):
     try:
         if args.command == "backup":
             result = create_backup(args.source, args.archive, args.console, args.user,
                                    args.title)
         elif args.command == "verify":
             result = summary(verify_archive(args.archive))
+        elif args.command in ("scan-once", "watch"):
+            result = scan_once(args.source, args.destination, args.console, args.user,
+                               args.title)
         else:
             result = restore_plan(args.archive, (args.console, args.user, args.title),
                                   args.target)

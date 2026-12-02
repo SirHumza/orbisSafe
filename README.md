@@ -14,14 +14,22 @@ for this milestone. No packages or credentials are required.
 ```sh
 make test
 tmp=$(mktemp -d)
-mkdir "$tmp/fixture"
+mkdir "$tmp/fixture" "$tmp/snapshots"
 printf 'synthetic save\n' > "$tmp/fixture/save.dat"
-python3 src/orbissafe.py backup "$tmp/fixture" "$tmp/backup.zip" \
+python3 src/orbissafe.py scan-once "$tmp/fixture" "$tmp/snapshots" \
   --console test-console --user test-user --title test-title
-python3 src/orbissafe.py verify "$tmp/backup.zip"
-python3 src/orbissafe.py restore-plan "$tmp/backup.zip" "$tmp/stage" \
+python3 src/orbissafe.py verify "$tmp"/snapshots/*.zip
+python3 src/orbissafe.py restore-plan "$tmp"/snapshots/*.zip "$tmp/stage" \
   --console test-console --user test-user --title test-title
 ```
+
+Run `watch SOURCE DEST --console ID --user ID --title ID --interval 60` with
+the same CLI to scan repeatedly on the host. It waits between finished attempts,
+doesn't overlap scans sharing a destination, and reports `created`,
+`unchanged`, or `busy`. A changed snapshot adds a generation; an unchanged
+snapshot verifies and reuses the existing one. It does not silently replace a
+corrupt existing generation or delete old ones. `backup SOURCE ARCHIVE` with
+the same IDs instead makes a one-off archive at a new path.
 
 Backups contain your original save bytes. Store them in a private location.
 Hashes detect corruption, not malicious replacements of both content and
