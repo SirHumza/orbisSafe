@@ -1,18 +1,37 @@
 # orbisSafe
 
-Local-first security and privacy hygiene scanner for jailbroken PS4 homebrew. It
-answers one question — did credential-shaped material, unsafe config, or
-unknown-user state leak into what my console runs or publishes? — with numeric
-verdicts and reason codes. It never stores or prints a scanned value.
+Local-first save backup and verification utility for PS4 homebrew. The current
+product target is a host tool that backs up opaque save files, verifies archived
+bytes, and prepares disposable recovery staging. A native PS4 adapter is a later
+goal and is not yet supported or hardware-verified.
 
-**Status:** design stage. M0 is the host-side streaming scanner core.
+**Support status:** the host workflow is the initial target; no physical PS4
+validation or native adapter support is claimed.
+
+The tool must preserve previous generations, refuse to overwrite backups, and
+never apply data to a live save. Console, user, and title labels bind a backup
+for accidental-mismatch checks; they do not authenticate a device or account.
+Back up only while the save writer is stopped.
+
+Use these documents as the source of truth:
 
 - [Build brief](Prompt.md)
-- [Research notes](research.md)
+- [Product plan](plan.md)
 - [Roadmap](roadmap.md)
-- [Dot agent prompt](DOT_PROMPT.md)
+- [Historical scanner research](research.md)
 
-Reference implementation: [orbisRPC](https://github.com/SirHumza/orbisRPC).
+The scanner described in earlier drafts was superseded by the save-backup scope.
+Old scanner research is retained for project history and is not an implementation
+requirement.
+
+## Safety boundary
+
+Verification detects byte corruption; it does not prove authenticity or that a
+console will accept a save. Restore planning is read-only. Any host recovery
+rehearsal must write only to a newly created private staging directory. The tool
+may not overwrite, delete, or repair an existing backup or live save. No cloud
+upload, save resigning, cross-console restore, registry writes, or hardware
+compatibility is claimed.
 
 ## License
 

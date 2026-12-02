@@ -1,7 +1,13 @@
 # orbisSafe — research notes
 
-Status: desk research. Nothing here is measured on hardware yet. Each claim is
-tagged `[fact]`, `[evidence]`, `[open]` or `[risk]`.
+**Historical archive:** the notes below were written for the former credential/config
+scanner concept. That concept was superseded by the save-backup product plan on
+2026-12-02. They are retained as project history and must not be used as current
+requirements. Current scope is defined by [Prompt.md](Prompt.md),
+[plan.md](plan.md), and [roadmap.md](roadmap.md).
+
+Status of archived notes: desk research only. Nothing here is measured on hardware.
+Claims were tagged `[fact]`, `[evidence]`, `[open]` or `[risk]` for the scanner work.
 
 ## 1. The motivating evidence
 - `[evidence]` orbisRPC 2.0 master plan records a read-only scan across 337
@@ -15,10 +21,9 @@ tagged `[fact]`, `[evidence]`, `[open]` or `[risk]`.
 - `[fact]` Removing a value from a current file does not invalidate copies in git
   objects, CI artifacts, caches or downloaded releases.
 
-Conclusion for this project: a scanner must assume the value still exists
-somewhere and must never re-expose it while reporting. That rules out printing
-matches, storing snippets, and computing a hash that could be brute-forced
-against a small candidate space.
+Historical scanner conclusion: that scanner design assumed the value could still
+exist in repository history and must not re-expose matches in its output. This is
+retained only to explain the prior design and does not define current product scope.
 
 ## 2. Pattern vocabulary
 | Pattern | Shape | False-positive cost | Decision |

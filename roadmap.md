@@ -1,53 +1,64 @@
 # orbisSafe — roadmap
 
-Rule: a milestone is done when its exit criteria are met with pasted output, not
-when the code exists. If a milestone slips, cut scope, not evidence.
+Rule: a milestone is done when its exit criteria have reproducible evidence, not
+when code exists. Keep backup and recovery operations non-destructive.
 
-## M0 — Host-side scanner core (no console)
-- Streaming chunked matcher with carry-over window; pattern vocabulary v1
-  (Discord token shape, webhook URL, bearer header, PEM header).
-- Output schema `orbissafe-verdict/1`: `findings[]`, `reason_codes[]`,
-  `scanned_bytes`, `elapsed_ms`, `pattern_vocab_version`.
-- Synthetic fixtures with planted canaries and a self-check that greps the output
-  for canary bytes and fails if any are present.
-- Exit: canaries 10/10 at correct offsets, zero canary bytes in output, ASan clean,
-  RSS bounded on a 500 MB fixture.
+## M0 — Verified host archives
 
-## M1 — Config audit
-- Audit orbisRPC-style `config.json`: unknown keys, absent privacy fields,
-  permissive defaults, stale pairing material, placeholder tokens
-  (`SET_ME`, `PUT_TOKEN_HERE`).
-- Revision comparison: report what a candidate config loosens versus current.
-- Exit: audit of the shipped `installer/assets/config.json` produces a documented,
-  reproducible verdict; loosening diff detected on 3 hand-built cases.
+- Stream opaque save files into an archive with a bounded manifest and per-file
+  SHA-256 digests.
+- Reject unsafe paths, links, unsupported file types, excessive inputs, and source
+  changes during collection.
+- Verify archives without extraction. Bind console/user/title labels for mismatch
+  checks, while documenting that labels are not authentication.
+- Publish with no-clobber semantics and preserve the original if any step fails.
+- Exit: synthetic round trip and negative cases pass; corrupted and truncated
+  archives fail closed; restore planning proves it creates no filesystem output.
 
-## M2 — Console payload
-- Daemon-world ELF built from git SDK; reads a caller-supplied path set, runs the
-  same matcher, writes `orbissafe.json`.
-- No network calls in the scan path; link map inspection recorded as evidence.
-- Exit: runs on the FW 9.00 test console (192.168.1.13) via GoldHEN, produces the
-  same verdict as host for the same tree, no crash on truncated input, klog clean.
+## M1 — Automatic host backups
 
-## M3 — Reporting and UI
-- Local HTML report rendered from the verdict only (no raw files, no paths beyond
-  a user-chosen root label).
-- "Explain a finding" maps each pattern ID to one sentence and one action.
-- Exit: report renders offline, contains zero canary bytes, works on the console
-  browser and on a desktop browser.
+- Add scan-once and bounded watch modes with a destination lock.
+- Reuse an unchanged generation only after verifying it; create a new generation
+  when content changes. Isolate per-title collection failures.
+- Never delete old generations or replace a corrupt generation automatically.
+- Exit: concurrency, source mutation, partial failure, skip, and preservation tests
+  pass on disposable fixtures.
 
-## M4 — Hardening and release
-- Fuzz the matcher (libFuzzer, 24 CPU-hours minimum) against the carry-over window.
-- Cross-firmware run: 5.05, 9.00, 13.52 if hardware is reachable; otherwise state
-  exactly which firmware was and was not exercised.
-- Exit: no crashes in fuzz corpus, documented firmware matrix, install/uninstall
-  leaves no residue, README states the root-access caveat plainly.
+## M2 — Collection inventory and offline host package
 
-## Deliberately not scheduled
-- Remote verification of any matched value. Never.
-- Signing verdicts. Deferred until sharing exists.
-- A generic high-entropy blob detector. Too many false positives at first release;
-  opt-in rule only after M4.
+- Accept an explicit, validated profile for multiple user/title source folders.
+- Provide bounded read-only inventory so a user can locate and verify historical
+  generations after scan output is gone.
+- Produce a reproducible offline CLI package for supported host runtimes.
+- Exit: package runs without the checkout or network; paged inventory verifies
+  candidates, flags invalid archives, and writes nothing.
 
-## Dependencies on other projects
-- Pattern vocabulary should stay identical to orbisRPC's `ORBISRPC_STRICT_SECRETS`
-  gate so one fixture set serves both. Divergence is a maintenance cost.
+## M3 — Native adapter and storage evidence
+
+- Investigate supported PS4 acquisition APIs and target filesystem semantics before
+  implementing a native adapter. Keep the host format and verification rules shared.
+- Probe publication, locking, flush, and bounded copy behavior only in a clearly
+  disposable location.
+- Exit: target build/import evidence plus physical-device validation for every
+  claimed firmware and storage medium. If a capability is unavailable, document
+  the blocker and keep host support clearly labeled.
+
+## M4 — Recovery hardening and release
+
+- Keep recovery rehearsal separate from applying data. Verify archives before any
+  staging and re-hash bytes while staging. Only write to a new private host stage.
+- Add crash/failure injection and a documented host recovery rehearsal. Do not add
+  live-save overwrite, automatic pruning, cross-console restore, resigning, or
+  registry mutation.
+- Exit: release docs define supported host platforms, format compatibility, backup
+  limitations, and the exact boundary of tested recovery.
+
+## Out of scope
+
+- Credential or config scanning from the superseded design.
+- Cloud backup, remote verification, save resigning, and cross-console restore.
+- Automatic discovery of the active game or reading a live save while it may be
+  written.
+- Applying an archive to a live save, deleting old backups, or repairing archives.
+- Claims of PS4, USB, filesystem durability, or firmware compatibility without
+  target evidence.

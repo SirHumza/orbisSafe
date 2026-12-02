@@ -17,9 +17,11 @@ If you are opened inside one repo, own that repo end to end.
 
 ## PS4 first — do not drift
 
-Every deliverable targets a jailbroken **PS4** running GoldHEN. The objective is
-an excellent PS4 experience: daemon-world payloads, firmware 5.05–13.52, no PC
-runtime, no companion app, no second gateway connection, no PS5-only APIs.
+Every deliverable must serve PS4 users and respect GoldHEN constraints. orbisSafe
+is host-first: its initial backup and verification workflow runs on a computer; a
+native PS4 adapter is a later, evidence-gated milestone. Do not describe the host
+prototype as a PS4 payload or claim hardware support without testing. For the other
+PS4 repos, keep the target daemon-world and avoid companion-app or PS5-only drift.
 
 PS5 projects such as Spotless are prior art, not the target. Read them for
 architecture, persistence, verification, tests, and release discipline. Do not
@@ -29,8 +31,10 @@ justify it with evidence before changing platforms.
 
 ## Read before writing code
 
-- The repo's `Prompt.md`, `research.md`, and `roadmap.md` where present. They are
-  the spec. For orbisRPC, read `AGENTS.md`, `README.md`, `PROGRESS_LOG.md`,
+- The repo's `Prompt.md`, `plan.md`, `research.md`, and `roadmap.md` where present.
+  They are the spec. For orbisSafe, its save-backup plan supersedes the older
+  scanner concept; treat scanner material in `research.md` as historical only.
+  For orbisRPC, read `AGENTS.md`, `README.md`, `PROGRESS_LOG.md`,
   `docs/DAEMON.md`, `docs/PRODUCTION.md`, and `SECURITY.md`.
 - **orbisRPC** as the PS4 implementation reference:
   https://github.com/SirHumza/orbisRPC. Reuse its build, test, logging,
@@ -96,32 +100,26 @@ Do not add feature bloat. Do not merge to `main` or publish a release without
 approval. Open draft PRs with evidence. If an issue is ambiguous, write the
 tradeoff and pick the smallest reversible change.
 
-## orbisSafe — full roadmap
+## orbisSafe — save backup roadmap
 
-Start with M0, then continue through config audit, console payload, reporting/UI,
-and hardening/release.
+The canonical product is a local-first save backup and verification utility.
+Read `Prompt.md`, `plan.md`, and `roadmap.md`; the old secret/config scanner
+brief is superseded. Do not implement scanner patterns, credential auditing, or
+scanner verdicts for orbisSafe. Keep archived scanner research framed as history.
 
-M0: C11 host scanner with `Makefile`, `src/`, `tests/`, `tools/`, `docs/M0.md`.
+The host prototype is the first deliverable. It backs up opaque files into
+verified no-clobber archives, preserves old generations, and supports explicit
+source collections. It may verify and inventory archives, prepare a read-only
+restore plan, and stage files only into a new private host directory for a
+disposable rehearsal. Never apply data to a live save, delete or rewrite a prior
+backup, or claim that a host test proves console recovery.
 
-- CLI: `orbissafe scan <root>`.
-- Streaming chunked matcher with a carry-over window of `max_pattern_length - 1`
-  bytes across chunk boundaries.
-- Pattern vocabulary v1: Discord token shape (three base64url segments, first
-  segment digits only; do not decode or store the value), Discord webhook URL,
-  `Authorization: Bearer` header, PEM private-key header.
-- Verdict JSON `orbissafe-verdict/1`: `findings[]` with
-  `{path_index, pattern_id, byte_offset}`, plus `reason_codes[]`,
-  `scanned_bytes`, `elapsed_ms`, `pattern_vocab_version`.
-- Deterministic reason codes for unreadable, oversized, truncated, and complete.
-- Tests: 10 planted canaries across the four patterns, exact offsets, exactly 10
-  findings; zero canary bytes anywhere in the verdict or logs; corrupt/truncated
-  input returns a reason code and does not crash; 500 MB fixture completes with a
-  measured RSS cap; ASan/UBSan clean.
-- Prove no network syscall in the scan path with `nm -u` (no socket/connect/
-  getaddrinfo) and record the output.
-
-Then M1 config audit, M2 console payload, M3 local HTML report, M4 fuzzing and
-release hardening, exactly as `roadmap.md` defines them.
+Milestones are M0 verified archives, M1 automated generations and collection
+failure isolation, M2 paged inventory and offline host packaging, M3 research and
+validation of a native PS4 acquisition/storage adapter, and M4 recovery hardening
+and release limits. Follow `roadmap.md` for exact exit criteria. No PS4, USB,
+firmware, or filesystem support is claimed until the corresponding target evidence
+exists.
 
 ## orbisStats — full roadmap
 
@@ -193,9 +191,10 @@ or copy GPL code.
 - Build the SDK from git, never from a release ZIP (CRT firmware gate).
 - Single-owner reactor. No worker threads. Never decode, scan, or write a whole
   file in one blocking call.
-- Never print, log, store, or transmit a scanned secret. Findings are numeric
-  pattern IDs and byte offsets only.
-- No telemetry, no remote verification, no network in a scan path.
+- Never print, log, or transmit save contents. Keep backup output limited to
+  status, identity labels, counts, and generation identifiers.
+- No telemetry or remote verification. orbisSafe backup and verification paths
+  must remain local and perform no network transfer.
 - Host tests are mandatory before any console claim. A milestone is done only
   with pasted command output. "It builds" is not done.
 
