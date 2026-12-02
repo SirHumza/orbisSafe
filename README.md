@@ -57,3 +57,12 @@ See [installation](INSTALL.md), [roadmap](roadmap.md) and
 checks the filesystem primitives required for atomic publishing. The older
 secret-scanner concept is not
 the scope of this project.
+
+## Automatic backups for a collection
+
+Build the portable offline CLI with `make host-package`, then use
+`./build/orbissafe.pyz` (or `python3 build/orbissafe.pyz`). It is one executable
+file for hosts with Python, not a PlayStation package. No pip or network is
+needed. See [collection setup](docs/COLLECTION.md) to back up multiple
+user/title folders, skip a selected title, inspect outcomes, and rehearse
+recovery from an individual generation.

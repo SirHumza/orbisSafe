@@ -52,3 +52,9 @@ storage-cross-check:
 		$(PROBE_CFLAGS) -c tools/storage_probe.c -o build/storage_probe_orbis.o
 	$(LLVM_NM) --undefined-only build/storage_probe_orbis.o > build/storage_probe_orbis.imports
 	test -s build/storage_probe_orbis.imports
+
+.PHONY: host-package
+host-package: build/orbissafe.pyz
+
+build/orbissafe.pyz: src/orbissafe.py tools/make_host_package.py
+	$(PYTHON) tools/make_host_package.py src/orbissafe.py $@

@@ -17,3 +17,10 @@ For disposable recovery rehearsal only, use `stage-restore` per the README.
 It requires an existing empty owner-only parent and never overwrites files.
 Ignore any child without a complete `stage-manifest.json`; staging does not
 restore a save to a PS4.
+
+For a portable single-file host CLI, run `make host-package`. Copy the
+resulting `build/orbissafe.pyz` to a host with Python 3.9+ and run
+`python3 orbissafe.pyz --help`. The package does not need the checkout or
+internet afterward. Build and runtime have been exercised on Linux; console
+and macOS operation remain unverified. For multi-title automation, follow
+[collection setup](docs/COLLECTION.md).

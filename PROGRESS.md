@@ -15,8 +15,12 @@
 - **M2 compile-only checks:** bounded native C copy primitive tested on host;
   the copy and storage probe compile to non-runnable x86-64 FreeBSD
   objects. [Evidence and compile commands](docs/M2_COMPILE.md).
+- **Host product automation:** collection scan/watch for multiple user/title
+  pairs, actionable per-title status and reproducible offline single-file CLI.
+  Linux integration tests cover partial failure, resume, watch and package.
+  [Run it](docs/COLLECTION.md).
 - **Next:** M2 console adapter and hardware validation. No PS4 tested or
   touched; no shipping payload or claimed supported firmware. Real-console
   restore and registry writes are not part of this change.
 
-Linux: `make test` ran 22 tests successfully.
+Linux: `make test` ran 29 tests successfully.

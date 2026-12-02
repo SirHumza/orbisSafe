@@ -23,6 +23,9 @@ MAX_TOTAL = 16 * 1024 ** 3
 MANIFEST = "manifest.json"
 FORMAT = "orbissafe-backup/1"
 REGISTRY_FORMAT = "orbissafe-registry-fixture/1"
+COLLECTION_FORMAT = "orbissafe-collection/1"
+MAX_COLLECTION = 256
+MAX_PROFILE = 512 * 1024
 MAX_REGISTRY_FIXTURE = 4096
 COMPONENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._ -]{0,127}\Z")
 IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
@@ -415,17 +418,102 @@ def stage_restore(archive, bindings, parent):
         raise
 
 
-def registry_fixture(path, bindings):
+def bounded_json(path, limit):
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as source:
         st = os.fstat(source.fileno())
-        require(stat.S_ISREG(st.st_mode) and 0 < st.st_size <= MAX_REGISTRY_FIXTURE,
-                "invalid registry fixture")
-        raw = source.read(MAX_REGISTRY_FIXTURE + 1)
+        require(stat.S_ISREG(st.st_mode) and 0 < st.st_size <= limit,
+                "invalid JSON input")
+        raw = source.read(limit + 1)
         require(len(raw) == st.st_size
                 and signature(os.fstat(source.fileno())) == signature(st),
-                "registry fixture changed")
-    result = json.loads(raw, object_pairs_hook=unique_pairs)
+                "JSON input changed")
+    return json.loads(raw, object_pairs_hook=unique_pairs)
+
+
+def collection_profile(profile):
+    data = bounded_json(profile, MAX_PROFILE)
+    require(isinstance(data, dict) and set(data) == {"format", "console", "sources"}
+            and data["format"] == COLLECTION_FORMAT, "invalid collection profile")
+    console = identifier(data["console"])
+    sources = data["sources"]
+    require(isinstance(sources, list) and 0 < len(sources) <= MAX_COLLECTION,
+            "invalid title count")
+    entries = {}
+    folders = []
+    for source in sources:
+        require(isinstance(source, dict) and set(source) == {"user", "title", "folder"}
+                and isinstance(source["folder"], str), "invalid collection entry")
+        binding = (identifier(source["user"]), identifier(source["title"]))
+        folder = source["folder"]
+        file_path(folder)
+        require(binding not in entries, "duplicate user/title")
+        entries[binding] = folder
+        folders.append(folder)
+    validate_paths(folders)
+    return console, entries
+
+
+def collection_directory(root, relative):
+    # Check every component rather than only the final source directory.
+    path = root
+    for part in file_path(relative):
+        path = path / part
+        require(stat.S_ISDIR(path.lstat().st_mode), "non-directory or linked source")
+    path = path.resolve(strict=True)
+    require(root in path.parents, "collection path resolved outside source")
+    return path
+
+
+def scan_collection(source, destination, profile, skip=()):
+    require(stat.S_ISDIR(source.lstat().st_mode)
+            and stat.S_ISDIR(destination.lstat().st_mode),
+            "collection roots must be existing non-symlink directories")
+    source = source.resolve(strict=True)
+    destination = destination.resolve(strict=True)
+    require(source != destination and source not in destination.parents
+            and destination not in source.parents, "collection roots overlap")
+    console, entries = collection_profile(profile)
+    excluded = set()
+    for item in skip:
+        require(isinstance(item, str) and item.count(":") == 1, "invalid skipped title")
+        user, title = item.split(":")
+        binding = (identifier(user), identifier(title))
+        require(binding in entries, "unknown skipped title")
+        excluded.add(binding)
+    profile = profile.resolve(strict=True)
+    for folder in entries.values():
+        selected = source.joinpath(*file_path(folder))
+        require(profile != selected and selected not in profile.parents,
+                "collection profile overlaps a title source")
+
+    records = []
+    for (user, title), folder in sorted(entries.items()):
+        record = {"user": user, "title": title}
+        if (user, title) in excluded:
+            record["outcome"] = "skipped"
+        else:
+            try:
+                local_source = collection_directory(source, folder)
+                result = scan_once(local_source, destination, console, user, title)
+                record["outcome"] = result["outcome"]
+                if "generation" in result:
+                    record.update(generation=result["generation"],
+                                  file_count=result["file_count"], bytes=result["bytes"])
+            except (OSError, ValueError, RuntimeError, EOFError, zipfile.BadZipFile,
+                    NotImplementedError, RecursionError):
+                record["outcome"] = "failed"
+                record["error"] = "TITLE_BACKUP_INVALID_OR_UNAVAILABLE"
+        records.append(record)
+    counts = {name: 0 for name in ("created", "unchanged", "busy", "skipped", "failed")}
+    for record in records:
+        counts[record["outcome"]] += 1
+    return {"operation": "scan-collection", "console": console,
+            "counts": counts, "titles": records}
+
+
+def registry_fixture(path, bindings):
+    result = bounded_json(path, MAX_REGISTRY_FIXTURE)
     require(isinstance(result, dict) and set(result) ==
             {"format", "console", "user", "title", "registered"}
             and result["format"] == REGISTRY_FORMAT
@@ -478,6 +566,15 @@ def main():
         command.add_argument("source", type=Path)
         command.add_argument("destination", type=Path)
     watch.add_argument("--interval", type=int, default=60, metavar="SECONDS")
+    collection = commands.add_parser("scan-collection", help="back up a collection once")
+    collection_watch = commands.add_parser("watch-collection",
+                                            help="back up a collection repeatedly")
+    for command in (collection, collection_watch):
+        command.add_argument("source", type=Path)
+        command.add_argument("destination", type=Path)
+        command.add_argument("profile", type=Path)
+        command.add_argument("--skip", action="append", default=[], metavar="USER:TITLE")
+    collection_watch.add_argument("--interval", type=int, default=60, metavar="SECONDS")
     stage = commands.add_parser("stage-restore")
     stage.add_argument("archive", type=Path)
     stage.add_argument("target", type=Path, help="empty private staging parent")
@@ -489,7 +586,7 @@ def main():
         for name in ("console", "user", "title"):
             command.add_argument("--" + name, required=True)
     args = parser.parse_args()
-    if args.command == "watch":
+    if args.command in ("watch", "watch-collection"):
         if not 10 <= args.interval <= 3600:
             parser.error("--interval must be 10 to 3600 seconds")
         try:
@@ -513,6 +610,12 @@ def run_command(args):
         elif args.command in ("scan-once", "watch"):
             result = scan_once(args.source, args.destination, args.console, args.user,
                                args.title)
+        elif args.command in ("scan-collection", "watch-collection"):
+            result = scan_collection(args.source, args.destination, args.profile, args.skip)
+            counts = result["counts"]
+            code = 2 if counts["failed"] else 75 if counts["busy"] else 0
+            print(json.dumps({"ok": not code, **result}, sort_keys=True), flush=True)
+            return code
         elif args.command == "diagnose":
             result = diagnose(args.source, args.metadata, (args.console, args.user, args.title),
                               args.archive)
