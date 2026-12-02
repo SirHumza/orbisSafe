@@ -1,0 +1,14 @@
+# Installation and use
+
+Clone the project on a host and run `make test` with CPython 3.9+.
+No installation step beyond cloning is needed. Use a user-owned backup
+directory on a local filesystem that supports hard links, flock, and
+directory fsync; don't put it inside the save source. Keep sufficient free
+space for a new generation and leave the destination private. A synthetic
+end-to-end example is in the [README](README.md).
+
+There is no supported PS4 installation yet. Do not copy this host tool to a
+console or point its restore plan at a live save directory. A restore plan is
+an integrity/identity check against a missing staging destination; it doesn't
+extract anything or modify a registry. Treat every untrusted archive as
+unauthenticated even when verification passes.

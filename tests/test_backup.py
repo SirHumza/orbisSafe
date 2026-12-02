@@ -1,0 +1,164 @@
+import hashlib
+import json
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import warnings
+import zipfile
+
+import orbissafe as safe
+
+
+class BackupTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.from_dir = self.root / "source"
+        self.from_dir.mkdir()
+        (self.from_dir / "nested").mkdir()
+        (self.from_dir / "nested/save.dat").write_bytes(b"fixture" * 32768)
+        (self.from_dir / "empty.dat").touch()
+        self.archive = self.root / "backup.zip"
+        self.binding = ("test-console", "test-user", "test-title")
+
+    def create(self):
+        return safe.create_backup(self.from_dir, self.archive, *self.binding)
+
+    def cli(self, *args):
+        return subprocess.run([sys.executable, safe.__file__, *map(str, args)],
+                              capture_output=True, text=True, check=False)
+
+    def make_zip(self, names, digest_for=b"save", repeated=False):
+        manifest = dict(format=safe.FORMAT, console=self.binding[0],
+                        user=self.binding[1], title=self.binding[2], files=[
+            dict(path=name, size=4, sha256=hashlib.sha256(digest_for).hexdigest())
+            for name in names])
+        with zipfile.ZipFile(self.archive, "w") as z, warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            for name in names:
+                z.writestr("files/" + name, b"save")
+            z.writestr(safe.MANIFEST, json.dumps(manifest))
+            if repeated:
+                z.writestr(safe.MANIFEST, json.dumps(manifest))
+
+    def test_roundtrip_multichunk_and_plan_no_writes(self):
+        opts = ["--console", self.binding[0], "--user", self.binding[1],
+                "--title", self.binding[2]]
+        backup = self.cli("backup", self.from_dir, self.archive, *opts)
+        self.assertEqual(0, backup.returncode, backup.stderr)
+        verified = self.cli("verify", self.archive)
+        self.assertEqual(0, verified.returncode, verified.stderr)
+        summary = json.loads(verified.stdout)
+        self.assertEqual((2, 229376), (summary["file_count"], summary["bytes"]))
+        target = self.root / "restore-stage"
+        plan = self.cli("restore-plan", self.archive, target, *opts)
+        self.assertEqual(0, plan.returncode, plan.stderr)
+        self.assertFalse(json.loads(plan.stdout)["writes"])
+        self.assertFalse(target.exists())
+        self.assertEqual({"backup.zip", "source"}, {p.name for p in self.root.iterdir()})
+
+    def test_refuses_wrong_binding_or_existing_target(self):
+        self.create()
+        with self.assertRaises(safe.InvalidBackup):
+            safe.restore_plan(self.archive, ("different", *self.binding[1:]),
+                              self.root / "stage")
+        with self.assertRaises(safe.InvalidBackup):
+            safe.restore_plan(self.archive, self.binding, self.from_dir)
+        link = self.root / "dangling"
+        link.symlink_to(self.root / "missing")
+        with self.assertRaises(safe.InvalidBackup):
+            safe.restore_plan(self.archive, self.binding, link)
+
+    def test_refuses_second_archive_without_changing_first(self):
+        self.create()
+        before = self.archive.read_bytes()
+        with self.assertRaises(safe.InvalidBackup):
+            self.create()
+        self.assertEqual(before, self.archive.read_bytes())
+
+    def test_detects_mutation_and_does_not_publish(self):
+        original = safe.read_regular
+
+        def mutate(root, name, expected, output):
+            digest = original(root, name, expected, output)
+            if name == "nested/save.dat":
+                with (root / name).open("ab") as out:
+                    out.write(b"changed")
+            return digest
+
+        with patch.object(safe, "read_regular", mutate):
+            with self.assertRaisesRegex(safe.InvalidBackup, "changed"):
+                self.create()
+        self.assertFalse(self.archive.exists())
+        self.assertFalse(list(self.root.glob(".orbissafe-*.tmp")))
+
+    def test_refuses_symlink_inputs(self):
+        outside = self.root / "private.txt"
+        outside.write_bytes(b"opaque")
+        (self.from_dir / "link").symlink_to(outside)
+        with self.assertRaises(safe.InvalidBackup):
+            self.create()
+        self.assertFalse(self.archive.exists())
+
+    def test_refuses_path_escapes_and_invalid_paths(self):
+        for name in ("../escape", "/absolute", "a\\escape", "a//b", "CON.txt",
+                     "file.", "a\x01b"):
+            with self.subTest(name=name):
+                self.make_zip([name])
+                with self.assertRaises(safe.InvalidBackup):
+                    safe.verify_archive(self.archive)
+
+    def test_refuses_ambiguous_names(self):
+        for names in (["SAVE", "save"], ["A/first", "a/second"],
+                      ["dir/file", "dir"], ["dir", "dir/file"]):
+            with self.subTest(names=names):
+                self.make_zip(names)
+                with self.assertRaises(safe.InvalidBackup):
+                    safe.verify_archive(self.archive)
+
+    def test_rejects_archive_member_symlink(self):
+        data = zipfile.ZipInfo("files/link")
+        data.create_system = 3
+        data.external_attr = 0o120777 << 16
+        with zipfile.ZipFile(self.archive, "w") as z:
+            z.writestr(data, "/tmp")
+            z.writestr(safe.MANIFEST, "{}")
+        with self.assertRaises(safe.InvalidBackup):
+            safe.verify_archive(self.archive)
+
+    def test_duplicate_manifest_is_rejected(self):
+        self.make_zip(["save"], repeated=True)
+        with self.assertRaises(safe.InvalidBackup):
+            safe.verify_archive(self.archive)
+
+    def test_refuses_manifest_hash_mismatch(self):
+        self.make_zip(["save"], digest_for=b"fake")
+        with self.assertRaisesRegex(safe.InvalidBackup, "hash mismatch"):
+            safe.verify_archive(self.archive)
+
+    def test_refuses_excessive_central_directory_before_read(self):
+        self.create()
+        raw = bytearray(self.archive.read_bytes())
+        footer = raw.rfind(b"PK\x05\x06")
+        struct.pack_into("<I", raw, footer + 12, safe.MAX_CENTRAL_DIR + 1)
+        self.archive.write_bytes(raw)
+        with self.assertRaisesRegex(safe.InvalidBackup, "central directory"):
+            safe.verify_archive(self.archive)
+
+    def test_corrupt_archive_fails_without_exposing_path(self):
+        self.create()
+        self.archive.write_bytes(self.archive.read_bytes()[:-25])
+        response = self.cli("verify", self.archive)
+        self.assertEqual(2, response.returncode)
+        self.assertEqual("", response.stderr)
+        self.assertEqual({"ok": False, "error": "BACKUP_INVALID_OR_UNAVAILABLE"},
+                         json.loads(response.stdout))
+
+
+if __name__ == "__main__":
+    unittest.main()
