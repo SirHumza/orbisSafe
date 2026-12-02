@@ -9,6 +9,9 @@
 - **M3 host-only slice:** optional content-verified staging into a private,
   empty host destination, plus a no-write diagnostic against synthetic
   registry metadata. [Evidence](docs/M3_HOST.md). Full M3 remains open.
+- **M2 host storage gate:** Linux checks passed on tmpfs and ext4 for
+  no-clobber link publication, directory flush and lock exclusion.
+  [Evidence and remaining acceptance checks](docs/M2_STORAGE.md).
 - **Next:** M2 console adapter and hardware validation. No PS4 tested or
   touched; no shipping payload or claimed supported firmware. Real-console
   restore and registry writes are not part of this change.

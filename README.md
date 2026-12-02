@@ -53,5 +53,7 @@ No cloud upload, save resigning, cross-console restore, registry writes,
 console access or active-game detection is included.
 
 See [installation](INSTALL.md), [roadmap](roadmap.md) and
-[verification evidence](docs/M0.md). The older secret-scanner concept is not
+[verification evidence](docs/M0.md). A [host storage probe](docs/M2_STORAGE.md)
+checks the filesystem primitives required for atomic publishing. The older
+secret-scanner concept is not
 the scope of this project.
