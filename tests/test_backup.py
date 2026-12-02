@@ -104,6 +104,121 @@ class BackupTest(unittest.TestCase):
             self.assertEqual(2, response.returncode)
             self.assertIn("10 to 3600", response.stderr)
 
+    def fixture_registry(self, registered, binding=None):
+        metadata = self.root / "registry-fixture.json"
+        console, user, title = binding or self.binding
+        metadata.write_text(json.dumps(dict(format=safe.REGISTRY_FORMAT,
+                                            console=console, user=user, title=title,
+                                            registered=registered)))
+        return metadata
+
+    def test_diagnose_all_registry_file_combinations_without_write(self):
+        for registered, source, expected in (
+                (False, self.from_dir, "files_without_registration"),
+                (True, self.from_dir, "both_present"),
+                (True, self.root / "missing", "registration_without_files"),
+                (False, self.root / "missing", "neither")):
+            with self.subTest(expected=expected):
+                metadata = self.fixture_registry(registered)
+                before = metadata.read_bytes()
+                args = ["--console", self.binding[0], "--user", self.binding[1],
+                        "--title", self.binding[2]]
+                response = self.cli("diagnose", source, metadata, *args)
+                self.assertEqual(0, response.returncode, response.stderr)
+                result = json.loads(response.stdout)
+                self.assertEqual(expected, result["relationship"])
+                self.assertEqual("not_supplied", result["backup"])
+                self.assertFalse(result["writes"])
+                self.assertTrue(result["synthetic_registry"])
+                self.assertEqual(before, metadata.read_bytes())
+
+    def test_diagnose_verifies_archive_and_reports_stale_copy(self):
+        self.create()
+        metadata = self.fixture_registry(False)
+        def run(source):
+            return safe.diagnose(source, metadata, self.binding, self.archive)
+        self.assertEqual("verified_matches_files", run(self.from_dir)["backup"])
+        (self.from_dir / "empty.dat").write_bytes(b"new")
+        self.assertEqual("verified_differs_from_files", run(self.from_dir)["backup"])
+        self.assertEqual("verified", run(self.root / "missing")["backup"])
+        self.fixture_registry(False, ("unrelated", *self.binding[1:]))
+        with self.assertRaises(safe.InvalidBackup):
+            run(self.from_dir)
+
+    def test_diagnose_rejects_malformed_and_duplicate_fixture(self):
+        metadata = self.fixture_registry(True)
+        raw = metadata.read_bytes()
+        metadata.write_bytes(b'{"registered":false,' + raw[1:])
+        before = metadata.read_bytes()
+        with self.assertRaises(safe.InvalidBackup):
+            safe.diagnose(self.from_dir, metadata, self.binding)
+        self.assertEqual(before, metadata.read_bytes())
+
+    def test_stage_restore_roundtrip_only_private_disposable_directory(self):
+        self.create()
+        source_before = (self.from_dir / "nested/save.dat").read_bytes()
+        target = self.root / "recovery"
+        target.mkdir(mode=0o700)
+        response = self.cli("stage-restore", self.archive, target,
+                            "--console", self.binding[0], "--user", self.binding[1],
+                            "--title", self.binding[2])
+        self.assertEqual(0, response.returncode, response.stderr)
+        result = json.loads(response.stdout)
+        self.assertFalse(result["live_save_writes"])
+        stage = target / result["directory"]
+        self.assertEqual(source_before, (stage / "files/nested/save.dat").read_bytes())
+        self.assertEqual(b"", (stage / "files/empty.dat").read_bytes())
+        self.assertEqual(source_before, (self.from_dir / "nested/save.dat").read_bytes())
+        self.assertEqual(safe.verify_archive(self.archive),
+                         json.loads((stage / "stage-manifest.json").read_bytes()))
+        self.assertEqual(0o700, stage.stat().st_mode & 0o777)
+        self.assertEqual(0o600, (stage / "files/empty.dat").stat().st_mode & 0o777)
+        self.assertFalse((stage / ".pending-manifest").exists())
+
+    def test_stage_refuses_nonempty_public_symlink_wrong_identity_or_corrupt(self):
+        self.create()
+        target = self.root / "recovery"
+        target.mkdir(mode=0o700)
+        link = self.root / "alternative"
+        link.symlink_to(target)
+        with self.assertRaises(safe.InvalidBackup):
+            safe.stage_restore(self.archive, self.binding, link)
+        with self.assertRaises(safe.InvalidBackup):
+            safe.stage_restore(self.archive, ("unrelated", *self.binding[1:]), target)
+        target.chmod(0o755)
+        with self.assertRaises(safe.InvalidBackup):
+            safe.stage_restore(self.archive, self.binding, target)
+        target.chmod(0o700)
+        sentinel = target / "keep"
+        sentinel.write_bytes(b"keep unchanged")
+        with self.assertRaises(safe.InvalidBackup):
+            safe.stage_restore(self.archive, self.binding, target)
+        self.assertEqual(b"keep unchanged", sentinel.read_bytes())
+        sentinel.unlink()
+        self.make_zip(["../unsafe"])
+        with self.assertRaises(safe.InvalidBackup):
+            safe.stage_restore(self.archive, self.binding, target)
+        self.assertEqual([], list(target.iterdir()))
+
+    def test_failed_stage_removes_temporary_tree_and_preserves_backup(self):
+        self.create()
+        target = self.root / "recovery"
+        target.mkdir(mode=0o700)
+        saved = self.archive.read_bytes()
+        real_stream = safe.stream
+
+        def fail_on_stage(source, length, output=None):
+            if output is not None:
+                output.write(b"short write")
+                raise OSError("synthetic staged I/O error")
+            return real_stream(source, length, output)
+
+        with patch.object(safe, "stream", fail_on_stage):
+            with self.assertRaises(OSError):
+                safe.stage_restore(self.archive, self.binding, target)
+        self.assertEqual([], list(target.iterdir()))
+        self.assertEqual(saved, self.archive.read_bytes())
+
     def test_roundtrip_multichunk_and_plan_no_writes(self):
         opts = ["--console", self.binding[0], "--user", self.binding[1],
                 "--title", self.binding[2]]

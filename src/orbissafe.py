@@ -2,12 +2,14 @@
 """Host backup/verification for opaque save files; never writes game saves."""
 
 import argparse
+from contextlib import contextmanager
 import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import shutil
 import stat
 import tempfile
 import time
@@ -20,6 +22,8 @@ MAX_FILES = 10000
 MAX_TOTAL = 16 * 1024 ** 3
 MANIFEST = "manifest.json"
 FORMAT = "orbissafe-backup/1"
+REGISTRY_FORMAT = "orbissafe-registry-fixture/1"
+MAX_REGISTRY_FIXTURE = 4096
 COMPONENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._ -]{0,127}\Z")
 IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
 DIGEST = re.compile(r"[0-9a-f]{64}\Z")
@@ -254,7 +258,8 @@ def unique_pairs(items):
     return result
 
 
-def verify_archive(archive):
+@contextmanager
+def open_archive(archive):
     # ZipFile loads the entire central directory before exposing infolist().
     # Bound it on the same descriptor first using the stdlib's ZIP64-aware
     # footer parser. This host prototype targets CPython 3.9+.
@@ -266,10 +271,14 @@ def verify_archive(archive):
         require(end and 1 < end[zipfile._ECD_ENTRIES_TOTAL] <= MAX_FILES + 1
                 and 0 < end[zipfile._ECD_SIZE] <= MAX_CENTRAL_DIR,
                 "invalid or excessive archive central directory")
-        result = verify_zip(source)
+        yield source
         require(signature(os.fstat(source.fileno())) == signature(st),
                 "archive changed during verification")
-        return result
+
+
+def verify_archive(archive):
+    with open_archive(archive) as source:
+        return verify_zip(source)
 
 
 def verify_zip(archive):
@@ -334,11 +343,15 @@ def summary(manifest):
             "bytes": sum(x["size"] for x in manifest["files"])}
 
 
-def restore_plan(archive, bindings, target):
-    manifest = verify_archive(archive)
+def check_binding(manifest, bindings):
     expected = tuple(identifier(value) for value in bindings)
     require(tuple(manifest[k] for k in ("console", "user", "title")) == expected,
             "backup console/user/title does not match target")
+
+
+def restore_plan(archive, bindings, target):
+    manifest = verify_archive(archive)
+    check_binding(manifest, bindings)
     require(not target.is_symlink(), "restore target cannot be a symlink")
     path = target.resolve(strict=False)
     require(not target.exists(), "restore target must not exist")
@@ -346,6 +359,106 @@ def restore_plan(archive, bindings, target):
     # Staging only. No path is opened for writing, and there is no apply mode.
     return {"operation": "restore-plan", "writes": False,
             "staging_only": True, **summary(manifest)}
+
+
+def sync_tree(root):
+    for directory, _, _ in os.walk(root, topdown=False):
+        sync_directory(directory)
+
+
+def stage_restore(archive, bindings, parent):
+    # A user-created, empty, owner-only directory is required. Never use a
+    # save root; the tool always creates a private randomly named child.
+    st = parent.lstat()
+    require(stat.S_ISDIR(st.st_mode) and st.st_uid == os.geteuid()
+            and not (st.st_mode & 0o077), "staging parent must be private")
+    parent = parent.resolve(strict=True)
+    require(not any(parent.iterdir()), "staging parent must be empty")
+    stage = None
+    try:
+        # Keep the same opened archive descriptor through verification and
+        # staging. Rehash every extraction instead of trusting a prior pass.
+        with open_archive(archive) as source:
+            manifest = verify_zip(source)
+            check_binding(manifest, bindings)
+            stage = Path(tempfile.mkdtemp(dir=parent, prefix="stage-"))
+            data = stage / "files"
+            data.mkdir(mode=0o700)
+            with zipfile.ZipFile(source) as z:
+                for record in manifest["files"]:
+                    name = record["path"]
+                    destination = data.joinpath(*file_path(name))
+                    destination.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                    fd = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                    with os.fdopen(fd, "wb") as target, z.open("files/" + name) as member:
+                        require(stream(member, record["size"], target) == record["sha256"],
+                                "staged file hash mismatch")
+                        target.flush()
+                        os.fsync(target.fileno())
+            sync_tree(data)
+        # No stage is valid until the marker exists. It is not a restore ticket.
+        pending = stage / ".pending-manifest"
+        marker = stage / "stage-manifest.json"
+        fd = os.open(pending, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "w", encoding="ascii") as out:
+            json.dump(manifest, out, sort_keys=True, separators=(",", ":"))
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(pending, marker)
+        sync_directory(stage)
+        sync_directory(parent)
+        return {"operation": "stage-restore", "staging_only": True,
+                "live_save_writes": False, "directory": stage.name, **summary(manifest)}
+    except BaseException:
+        if stage is not None:
+            shutil.rmtree(stage, ignore_errors=True)
+        raise
+
+
+def registry_fixture(path, bindings):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as source:
+        st = os.fstat(source.fileno())
+        require(stat.S_ISREG(st.st_mode) and 0 < st.st_size <= MAX_REGISTRY_FIXTURE,
+                "invalid registry fixture")
+        raw = source.read(MAX_REGISTRY_FIXTURE + 1)
+        require(len(raw) == st.st_size
+                and signature(os.fstat(source.fileno())) == signature(st),
+                "registry fixture changed")
+    result = json.loads(raw, object_pairs_hook=unique_pairs)
+    require(isinstance(result, dict) and set(result) ==
+            {"format", "console", "user", "title", "registered"}
+            and result["format"] == REGISTRY_FORMAT
+            and type(result["registered"]) is bool, "unsupported registry fixture")
+    check_binding(result, bindings)
+    return result["registered"]
+
+
+def diagnose(source, metadata, bindings, archive=None):
+    registered = registry_fixture(metadata, bindings)
+    try:
+        source.lstat()
+    except FileNotFoundError:
+        files = None
+    else:
+        entries = walk_saves(source)
+        files = snapshot_manifest(source, *bindings) if entries else None
+    present = files is not None
+    relationship = {
+        (False, False): "neither",
+        (False, True): "files_without_registration",
+        (True, False): "registration_without_files",
+        (True, True): "both_present",
+    }[registered, present]
+    backup = "not_supplied"
+    if archive is not None:
+        saved = verify_archive(archive)
+        check_binding(saved, bindings)
+        backup = ("verified" if not present else
+                  "verified_matches_files" if saved == files else "verified_differs_from_files")
+    return {"operation": "diagnose", "synthetic_registry": True, "writes": False,
+            "registered": registered, "files_present": present,
+            "relationship": relationship, "backup": backup}
 
 
 def main():
@@ -365,7 +478,14 @@ def main():
         command.add_argument("source", type=Path)
         command.add_argument("destination", type=Path)
     watch.add_argument("--interval", type=int, default=60, metavar="SECONDS")
-    for command in (backup, plan, scan, watch):
+    stage = commands.add_parser("stage-restore")
+    stage.add_argument("archive", type=Path)
+    stage.add_argument("target", type=Path, help="empty private staging parent")
+    diagnostic = commands.add_parser("diagnose")
+    diagnostic.add_argument("source", type=Path)
+    diagnostic.add_argument("metadata", type=Path, help="synthetic registry fixture JSON")
+    diagnostic.add_argument("--archive", type=Path)
+    for command in (backup, plan, scan, watch, stage, diagnostic):
         for name in ("console", "user", "title"):
             command.add_argument("--" + name, required=True)
     args = parser.parse_args()
@@ -393,6 +513,11 @@ def run_command(args):
         elif args.command in ("scan-once", "watch"):
             result = scan_once(args.source, args.destination, args.console, args.user,
                                args.title)
+        elif args.command == "diagnose":
+            result = diagnose(args.source, args.metadata, (args.console, args.user, args.title),
+                              args.archive)
+        elif args.command == "stage-restore":
+            result = stage_restore(args.archive, (args.console, args.user, args.title), args.target)
         else:
             result = restore_plan(args.archive, (args.console, args.user, args.title),
                                   args.target)

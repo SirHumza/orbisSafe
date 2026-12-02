@@ -2,8 +2,8 @@
 
 Automatic local save backups for PS4 is the goal. The current implementation
 is a **host prototype**, not a PS4 payload: it backs up a directory of opaque
-files, verifies each archived file, and plans a same-console restore without
-writing it. No PS4 deployment or actual restore has been verified.
+files, verifies each archived file, and previews or stages a same-console
+restore without writing live saves. No PS4 deployment or actual restore has been verified.
 
 ## Try it with disposable fixtures
 
@@ -30,6 +30,19 @@ doesn't overlap scans sharing a destination, and reports `created`,
 snapshot verifies and reuses the existing one. It does not silently replace a
 corrupt existing generation or delete old ones. `backup SOURCE ARCHIVE` with
 the same IDs instead makes a one-off archive at a new path.
+
+For a host-only recovery rehearsal, create a new empty directory owned by
+you (`mkdir -m 700 "$tmp/recovery"`) and run:
+
+```sh
+python3 src/orbissafe.py stage-restore "$tmp"/snapshots/*.zip "$tmp/recovery" \
+  --console test-console --user test-user --title test-title
+```
+
+This writes into a newly generated private child and never applies the result
+to a live save. The `diagnose` command compares a synthetic registry fixture
+against local files and an optional verified archive; see the fixture and
+output fields in [M3 host evidence](docs/M3_HOST.md).
 
 Backups contain your original save bytes. Store them in a private location.
 Hashes detect corruption, not malicious replacements of both content and

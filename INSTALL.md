@@ -12,3 +12,8 @@ console or point its restore plan at a live save directory. A restore plan is
 an integrity/identity check against a missing staging destination; it doesn't
 extract anything or modify a registry. Treat every untrusted archive as
 unauthenticated even when verification passes.
+
+For disposable recovery rehearsal only, use `stage-restore` per the README.
+It requires an existing empty owner-only parent and never overwrites files.
+Ignore any child without a complete `stage-manifest.json`; staging does not
+restore a save to a PS4.
