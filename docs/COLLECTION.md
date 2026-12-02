@@ -54,3 +54,26 @@ labels and counts, not source paths or save bytes.
 Recover individual generations using `verify` and `stage-restore` per the
 [README](../README.md); keep them separate from a real save directory.
 No raw console data is inspected or restored by this host CLI.
+
+## Find a generation after the scan logs are gone
+
+```sh
+./build/orbissafe.pyz inventory "$d/backups" \
+  --console demo-console --user alice --title DEMOA
+```
+
+The inventory is read-only. It scans collection-style hash-named archives,
+validates every candidate on the page, and lists verified generations only
+for the requested identity. Verification rereads payload bytes; use a
+smaller page (for example `--limit 2`) for large archives. Candidate order is
+by generation ID, not by age, and each page includes other identities in
+its work budget. Pass the exact `next_after` value as `--after VALUE` to see
+more until the cursor is null. A null cursor means this pass found no more
+candidates, not that no archive can be added later. One-off archives at
+user-chosen filenames are excluded.
+
+An unreadable, corrupt, symlinked, or renamed candidate is listed as
+`invalid`; its intended owner cannot be trusted and is not reported.
+Inventory exits 2 if a page contains an invalid candidate but still prints
+the page results and cursor. It never deletes or repairs any file. Stage
+only a verified generation, and keep the original archive.

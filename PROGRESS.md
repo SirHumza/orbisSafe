@@ -17,10 +17,11 @@
   objects. [Evidence and compile commands](docs/M2_COMPILE.md).
 - **Host product automation:** collection scan/watch for multiple user/title
   pairs, actionable per-title status and reproducible offline single-file CLI.
+  Read-only paged inventory finds verified generations without scan logs.
   Linux integration tests cover partial failure, resume, watch and package.
   [Run it](docs/COLLECTION.md).
 - **Next:** M2 console adapter and hardware validation. No PS4 tested or
   touched; no shipping payload or claimed supported firmware. Real-console
   restore and registry writes are not part of this change.
 
-Linux: `make test` ran 29 tests successfully.
+Linux: `make test` ran 31 tests successfully.

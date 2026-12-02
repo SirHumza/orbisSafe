@@ -5,6 +5,7 @@ import argparse
 from contextlib import contextmanager
 import fcntl
 import hashlib
+import heapq
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -25,6 +26,8 @@ FORMAT = "orbissafe-backup/1"
 REGISTRY_FORMAT = "orbissafe-registry-fixture/1"
 COLLECTION_FORMAT = "orbissafe-collection/1"
 MAX_COLLECTION = 256
+MAX_INVENTORY_ENTRIES = 100000
+MAX_INVENTORY_PAGE = 32
 MAX_PROFILE = 512 * 1024
 MAX_REGISTRY_FIXTURE = 4096
 COMPONENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9._ -]{0,127}\Z")
@@ -512,6 +515,52 @@ def scan_collection(source, destination, profile, skip=()):
             "counts": counts, "titles": records}
 
 
+def backup_inventory(destination, bindings, after=None, limit=8):
+    expected = tuple(identifier(value) for value in bindings)
+    require(after is None or DIGEST.fullmatch(after), "invalid inventory cursor")
+    require(type(limit) is int and 1 <= limit <= MAX_INVENTORY_PAGE,
+            "invalid inventory limit")
+    require(stat.S_ISDIR(destination.lstat().st_mode),
+            "backup directory must not be a symlink")
+    destination = destination.resolve(strict=True)
+
+    def candidates():
+        with os.scandir(destination) as entries:
+            for i, entry in enumerate(entries):
+                require(i < MAX_INVENTORY_ENTRIES, "backup directory exceeds inventory limit")
+                name = entry.name
+                if len(name) == 68 and name.endswith(".zip"):
+                    generation = name[:-4]
+                    if DIGEST.fullmatch(generation) and (after is None or generation > after):
+                        yield generation
+
+    # Page selection needs only O(limit) memory, regardless of archive count.
+    selected = heapq.nsmallest(limit + 1, candidates())
+    records = []
+    other = 0
+    invalid = 0
+    for generation in selected[:limit]:
+        try:
+            manifest = verify_archive(destination / (generation + ".zip"))
+            require(snapshot_id(manifest) == generation, "generation name mismatch")
+        except (OSError, ValueError, RuntimeError, EOFError, zipfile.BadZipFile,
+                NotImplementedError, RecursionError):
+            records.append({"generation": generation, "outcome": "invalid"})
+            invalid += 1
+            continue
+        if tuple(manifest[k] for k in ("console", "user", "title")) != expected:
+            other += 1
+            continue
+        records.append({"generation": generation, "outcome": "verified",
+                        "file_count": len(manifest["files"]),
+                        "bytes": sum(entry["size"] for entry in manifest["files"])})
+    return {"operation": "inventory", "console": expected[0], "user": expected[1],
+            "title": expected[2], "checked": min(len(selected), limit),
+            "other_titles": other, "invalid": invalid, "generations": records,
+            "next_after": selected[limit - 1] if len(selected) > limit else None,
+            "writes": False}
+
+
 def registry_fixture(path, bindings):
     result = bounded_json(path, MAX_REGISTRY_FIXTURE)
     require(isinstance(result, dict) and set(result) ==
@@ -582,7 +631,11 @@ def main():
     diagnostic.add_argument("source", type=Path)
     diagnostic.add_argument("metadata", type=Path, help="synthetic registry fixture JSON")
     diagnostic.add_argument("--archive", type=Path)
-    for command in (backup, plan, scan, watch, stage, diagnostic):
+    inventory = commands.add_parser("inventory", help="find and verify saved generations")
+    inventory.add_argument("destination", type=Path)
+    inventory.add_argument("--after")
+    inventory.add_argument("--limit", type=int, default=8)
+    for command in (backup, plan, scan, watch, stage, diagnostic, inventory):
         for name in ("console", "user", "title"):
             command.add_argument("--" + name, required=True)
     args = parser.parse_args()
@@ -616,6 +669,12 @@ def run_command(args):
             code = 2 if counts["failed"] else 75 if counts["busy"] else 0
             print(json.dumps({"ok": not code, **result}, sort_keys=True), flush=True)
             return code
+        elif args.command == "inventory":
+            result = backup_inventory(args.destination, (args.console, args.user, args.title),
+                                      args.after, args.limit)
+            print(json.dumps({"ok": not result["invalid"], **result}, sort_keys=True),
+                  flush=True)
+            return 2 if result["invalid"] else 0
         elif args.command == "diagnose":
             result = diagnose(args.source, args.metadata, (args.console, args.user, args.title),
                               args.archive)

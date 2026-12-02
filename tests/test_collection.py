@@ -114,6 +114,53 @@ class CollectionTest(unittest.TestCase):
         self.assertEqual(1, result["counts"]["unchanged"])
         self.assertEqual(b"intentionally corrupted generation", archive.read_bytes())
 
+    def inventory(self, *args, expected=0):
+        result = subprocess.run([sys.executable, safe.__file__, "inventory", str(self.dest),
+                                 "--console", "my-console", "--user", "alice", "--title",
+                                 "ALPHA", *args], capture_output=True, text=True, timeout=10)
+        self.assertEqual(expected, result.returncode, result)
+        self.assertEqual("", result.stderr, result)
+        self.assertNotIn(str(self.root), result.stdout)
+        return json.loads(result.stdout)
+
+    def test_inventory_recovers_generations_across_pages_without_writing(self):
+        first = self.cli()
+        (self.alpha / "save.dat").write_bytes(b"second version")
+        second = self.cli()
+        names = {path.name: path.read_bytes() for path in self.dest.iterdir()}
+        expected = {first["titles"][0]["generation"], second["titles"][0]["generation"]}
+        output = []
+        cursor = None
+        for limit in (1, 1, 1):
+            flags = ("--after", cursor) if cursor else ()
+            result = self.inventory("--limit", str(limit), *flags)
+            self.assertEqual(1, result["checked"])
+            self.assertFalse(result["writes"])
+            output.extend(entry["generation"] for entry in result["generations"])
+            cursor = result["next_after"]
+        self.assertIsNone(cursor)
+        self.assertEqual(expected, set(output))
+        self.assertEqual(names, {path.name: path.read_bytes() for path in self.dest.iterdir()})
+
+    def test_inventory_flags_tampered_failed_and_renamed_archives_without_deleting(self):
+        first = self.cli()
+        valid_name = first["titles"][0]["generation"] + ".zip"
+        wrong_name = self.dest / ("0" * 64 + ".zip")
+        wrong_name.write_bytes((self.dest / valid_name).read_bytes())
+        broken = self.dest / ("a" * 64 + ".zip")
+        broken.write_bytes(b"bad")
+        link = self.dest / ("f" * 64 + ".zip")
+        link.symlink_to(self.dest / valid_name)
+        result = self.inventory(expected=2)
+        self.assertFalse(result["ok"])
+        self.assertEqual((3, 5), (result["invalid"], result["checked"]))
+        self.assertEqual(["invalid", "invalid", "invalid"],
+                         [e["outcome"] for e in result["generations"] if e["outcome"] == "invalid"])
+        self.assertEqual(b"bad", broken.read_bytes())
+        self.assertTrue(link.is_symlink())
+        for flags in (("--limit", "0"), ("--limit", "33"), ("--after", "../bad")):
+            self.assertFalse(self.inventory(*flags, expected=2)["ok"])
+
     def test_watch_has_real_first_cycle_and_clean_interrupt(self):
         proc = subprocess.Popen(self.command("--skip", "alice:ALPHA", "--interval", "10",
                                              command="watch-collection"),
