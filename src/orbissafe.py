@@ -174,7 +174,7 @@ def sync_directory(path):
         os.close(fd)
 
 
-def create_backup(source, archive, console, user, title):
+def create_backup(source, archive, console, user, title, expected_manifest=None):
     for value in (console, user, title):
         identifier(value)
     require(not source.is_symlink(), "save root cannot be a symlink")
@@ -198,6 +198,8 @@ def create_backup(source, archive, console, user, title):
                 manifest["files"].append(dict(path=name, size=sig[2], sha256=sha))
             require(walk_saves(source) == (before, directories),
                     "save tree changed during backup")
+            require(expected_manifest is None or manifest == expected_manifest,
+                    "backup content does not match expected manifest")
             payload = json.dumps(manifest, separators=(",", ":"), sort_keys=True)
             require(len(payload) <= MAX_MANIFEST, "manifest exceeds supported limits")
             z.writestr(MANIFEST, payload)
@@ -209,6 +211,182 @@ def create_backup(source, archive, console, user, title):
         os.link(tmp.name, archive)
     sync_directory(archive.parent)
     return summary(manifest)
+
+
+def _read_pinned_file(parent_fd, name, limit):
+    fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent_fd)
+    with os.fdopen(fd, "rb") as source:
+        before = os.fstat(source.fileno())
+        require(stat.S_ISREG(before.st_mode) and before.st_nlink == 1
+                and 0 <= before.st_size <= limit,
+                "invalid generation metadata file")
+        data = source.read(limit + 1)
+        require(len(data) == before.st_size and
+                signature(os.fstat(source.fileno())) == signature(before),
+                "generation metadata changed while reading")
+        return data, signature(before)
+
+
+def _validate_generation_manifest(raw, generation_id):
+    try:
+        manifest = json.loads(raw.decode("utf-8"), object_pairs_hook=unique_pairs)
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise InvalidBackup("invalid generation manifest") from error
+    require(isinstance(manifest, dict) and set(manifest) ==
+            {"format", "console", "user", "title", "directories", "files"}
+            and manifest.get("format") == FORMAT,
+            "unsupported generation manifest")
+    canonical = json.dumps(manifest, separators=(",", ":"), sort_keys=True).encode("ascii")
+    require(canonical == raw, "generation manifest is not canonical")
+    for field in ("console", "user", "title"):
+        identifier(manifest[field])
+    files, directories = manifest["files"], manifest["directories"]
+    require(isinstance(files, list) and isinstance(directories, list)
+            and len(files) + len(directories) <= MAX_FILES
+            and all(isinstance(name, str) for name in directories),
+            "invalid generation entry lists")
+    require(directories == sorted(directories), "unsorted generation directories")
+    names, total = [], 0
+    for entry in files:
+        require(isinstance(entry, dict) and set(entry) == {"path", "size", "sha256"}
+                and isinstance(entry["path"], str)
+                and type(entry["size"]) is int and 0 <= entry["size"] <= MAX_TOTAL
+                and isinstance(entry["sha256"], str)
+                and DIGEST.fullmatch(entry["sha256"]),
+                "invalid generation file record")
+        names.append(entry["path"])
+        total += entry["size"]
+        require(total <= MAX_TOTAL, "generation exceeds supported limits")
+    require(names == sorted(names), "unsorted generation files")
+    validate_paths(names, directories)
+    require(names or directories, "empty generation")
+    require(snapshot_id(manifest) == generation_id,
+            "generation directory name does not match manifest")
+    return manifest
+
+
+def _scan_generation_tree(root_fd):
+    files, directories, signatures = {}, set(), {}
+
+    def visit(dir_fd, prefix):
+        for name in os.listdir(dir_fd):
+            relative = f"{prefix}/{name}" if prefix else name
+            file_path(relative)
+            st = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+            signatures[relative] = signature(st)
+            if stat.S_ISDIR(st.st_mode):
+                directories.add(relative)
+                require(len(files) + len(directories) <= MAX_FILES,
+                        "generation exceeds supported limits")
+                child = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                                dir_fd=dir_fd)
+                try:
+                    visit(child, relative)
+                finally:
+                    os.close(child)
+            else:
+                require(stat.S_ISREG(st.st_mode) and st.st_nlink == 1,
+                        "generation contains a symlink or non-regular file")
+                files[relative] = st.st_size
+                require(len(files) + len(directories) <= MAX_FILES,
+                        "generation exceeds supported limits")
+    visit(root_fd, "")
+    return files, sorted(directories), signatures
+
+
+def _open_generation_file(root_fd, name):
+    fd = os.dup(root_fd)
+    try:
+        parts = file_path(name)
+        for part in parts[:-1]:
+            child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                            dir_fd=fd)
+            os.close(fd)
+            fd = child
+        return os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                       dir_fd=fd)
+    finally:
+        os.close(fd)
+
+
+def _copy_generation_files(root_fd, manifest, signatures, staging):
+    for directory in manifest["directories"]:
+        (staging / Path(*file_path(directory))).mkdir(mode=0o700, parents=True,
+                                                       exist_ok=True)
+    for record in manifest["files"]:
+        source_fd = _open_generation_file(root_fd, record["path"])
+        target = staging.joinpath(*file_path(record["path"]))
+        target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with os.fdopen(source_fd, "rb") as source, target.open("xb") as output:
+            before = os.fstat(source.fileno())
+            require(stat.S_ISREG(before.st_mode) and before.st_nlink == 1
+                    and before.st_size == record["size"]
+                    and signature(before) == signatures[record["path"]],
+                    "generation file changed before import")
+            require(stream(source, record["size"], output) == record["sha256"],
+                    "generation file hash mismatch")
+            require(signature(os.fstat(source.fileno())) == signatures[record["path"]],
+                    "generation file changed during import")
+
+
+def import_generation(generation, archive, bindings):
+    generation = Path(generation)
+    require(DIGEST.fullmatch(generation.name), "invalid generation directory name")
+    generation_fd = os.open(generation, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        root_before = os.fstat(generation_fd)
+        root_names = set(os.listdir(generation_fd))
+        require(root_names == {"files", "manifest.json", "COMPLETE"},
+                "incomplete or unexpected generation contents")
+        marker, marker_signature = _read_pinned_file(generation_fd, "COMPLETE", 0)
+        require(marker == b"", "invalid generation completion marker")
+        raw_manifest, manifest_signature = _read_pinned_file(
+            generation_fd, "manifest.json", MAX_MANIFEST)
+        manifest = _validate_generation_manifest(raw_manifest, generation.name)
+        check_binding(manifest, bindings)
+        files_fd = os.open("files", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                           dir_fd=generation_fd)
+        try:
+            files_root_before = os.fstat(files_fd)
+            actual_files, actual_directories, signatures = _scan_generation_tree(files_fd)
+            expected_files = {entry["path"]: entry["size"] for entry in manifest["files"]}
+            require(actual_files == expected_files
+                    and actual_directories == manifest["directories"],
+                    "generation tree does not match manifest")
+            with tempfile.TemporaryDirectory(prefix="orbissafe-import-") as temporary:
+                staging = Path(temporary)
+                _copy_generation_files(files_fd, manifest, signatures, staging)
+                files_after, dirs_after, signatures_after = _scan_generation_tree(files_fd)
+                require(files_after == actual_files and dirs_after == actual_directories
+                        and signatures_after == signatures
+                        and signature(os.fstat(files_fd)) == signature(files_root_before),
+                        "generation changed during import")
+                require(set(os.listdir(generation_fd)) == root_names
+                        and signature(os.fstat(generation_fd)) == signature(root_before),
+                        "generation changed during import")
+                marker_after, marker_sig_after = _read_pinned_file(generation_fd, "COMPLETE", 0)
+                raw_after, manifest_sig_after = _read_pinned_file(
+                    generation_fd, "manifest.json", MAX_MANIFEST)
+                require(marker_after == marker and marker_sig_after == marker_signature
+                        and raw_after == raw_manifest
+                        and manifest_sig_after == manifest_signature,
+                        "generation metadata changed during import")
+                require(stat.S_ISDIR(os.fstat(files_fd).st_mode),
+                        "invalid generation file root")
+                output = Path(archive)
+                require(output.parent.is_dir() and not output.is_symlink()
+                        and generation.resolve() not in output.parent.resolve().parents
+                        and output.parent.resolve() != generation.resolve(),
+                        "archive must be outside generation")
+                result = create_backup(staging, output, manifest["console"],
+                                       manifest["user"], manifest["title"],
+                                       expected_manifest=manifest)
+            return {"operation": "import-generation", "generation": generation.name,
+                    **result}
+        finally:
+            os.close(files_fd)
+    finally:
+        os.close(generation_fd)
 
 
 def snapshot_manifest(source, console, user, title):
@@ -646,6 +824,10 @@ def main():
     backup.add_argument("archive", type=Path)
     verify = commands.add_parser("verify")
     verify.add_argument("archive", type=Path)
+    native_import = commands.add_parser("import-generation",
+                                       help="import a verified native backup generation")
+    native_import.add_argument("generation", type=Path)
+    native_import.add_argument("archive", type=Path)
     plan = commands.add_parser("restore-plan")
     plan.add_argument("archive", type=Path)
     plan.add_argument("target", type=Path)
@@ -675,7 +857,7 @@ def main():
     inventory.add_argument("destination", type=Path)
     inventory.add_argument("--after")
     inventory.add_argument("--limit", type=int, default=8)
-    for command in (backup, plan, scan, watch, stage, diagnostic, inventory):
+    for command in (backup, plan, scan, watch, stage, diagnostic, inventory, native_import):
         for name in ("console", "user", "title"):
             command.add_argument("--" + name, required=True)
     args = parser.parse_args()
@@ -700,6 +882,9 @@ def run_command(args):
                                    args.title)
         elif args.command == "verify":
             result = summary(verify_archive(args.archive))
+        elif args.command == "import-generation":
+            result = import_generation(args.generation, args.archive,
+                                      (args.console, args.user, args.title))
         elif args.command in ("scan-once", "watch"):
             result = scan_once(args.source, args.destination, args.console, args.user,
                                args.title)

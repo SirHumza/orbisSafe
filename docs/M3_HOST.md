@@ -13,6 +13,17 @@ publishes `stage-manifest.json` only after files and directories are synced. It
 does not open live files or a registry for writing, apply an archive, or
 authenticate a hardware identity. Use a fresh host directory, never a save root.
 
+## Native generation import
+
+`import-generation GENERATION_DIR NEW_ARCHIVE` accepts only a complete native
+generation whose 64-character directory name matches its canonical manifest
+hash. It pins the generation and `files/` directories, rejects links and extra
+or missing entries, checks file hashes and metadata stability, and asks the
+verified archive writer to compare the resulting manifest before publishing a
+new archive without overwriting an existing path. The native generation is
+read-only throughout. Verify the archive and use `stage-restore` for a host-only
+recovery rehearsal; this does not apply data to a live save.
+
 ## Synthetic diagnostic
 
 `diagnose SOURCE METADATA [--archive ARCHIVE]` reads only a bounded synthetic
