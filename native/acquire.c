@@ -495,12 +495,14 @@ static int make_manifest(const Snapshot *s, const char *console, const char *use
 #define ADD(x) do { if (append(out, (x)) != 0) return -1; } while (0)
     ADD("{\"console\":\""); ADD(console); ADD("\",\"directories\":[");
     for (i = 0; i < s->directories.count; ++i) {
-        if (i) ADD(","); ADD("\""); ADD(s->directories.items[i]); ADD("\"");
+        if (i) { ADD(","); }
+        ADD("\""); ADD(s->directories.items[i]); ADD("\"");
     }
     ADD("],\"files\":[");
     for (i = 0; i < s->file_count; ++i) {
         const FileRecord *f = &s->files[i];
-        if (i) ADD(","); ADD("{\"path\":\""); ADD(f->path); ADD("\",\"sha256\":\"");
+        if (i) { ADD(","); }
+        ADD("{\"path\":\""); ADD(f->path); ADD("\",\"sha256\":\"");
         ADD(f->digest); ADD("\",\"size\":");
         snprintf(number, sizeof(number), "%" PRIu64, f->size); ADD(number); ADD("}");
     }
