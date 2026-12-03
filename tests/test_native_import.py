@@ -24,7 +24,9 @@ class NativeImportTest(unittest.TestCase):
         command = [os.environ.get("CC", "cc"), "-std=c11", "-O2", "-Wall", "-Wextra",
                    "-Wpedantic", "-Werror", "-Inative", "native/acquire.c", "native/store.c",
                    "native/sha256.c", "-o", str(cls.native)]
-        subprocess.run(command, cwd=ROOT, check=True, capture_output=True, text=True)
+        result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+        if result.returncode != 0:
+            raise RuntimeError("native host build failed:\n" + result.stderr)
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
