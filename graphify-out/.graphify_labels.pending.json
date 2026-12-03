@@ -2,12 +2,17 @@
   "0": "orbissafe.py",
   "1": "README.md",
   "2": "BackupTest",
-  "3": "PROGRESS.md",
+  "3": "M2 compile-only evidence: bounded copy and storage",
   "4": "test_copy_pump.c",
   "5": "test_backup.py",
   "6": "CollectionTest",
   "7": "steps",
   "8": "Dot responsibility — fully ship orbisRPC and the three orbis tools",
-  "9": "InvalidBackup",
-  "10": "PRIOR_ART.md"
+  "9": "store.c",
+  "10": "PRIOR_ART.md",
+  "11": "acquire.c",
+  "12": "Host-only recovery staging and diagnostics",
+  "13": "Progress",
+  "14": "M1.md",
+  "15": "NativeImportTest"
 }

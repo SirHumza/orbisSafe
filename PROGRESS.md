@@ -11,6 +11,10 @@
 - **Host recovery rehearsal:** restore-plan writes nothing; stage-restore verifies
   content and preserves empty directories while writing only to a new private
   host stage. No live save is modified.
+- **M2 native acquisition:** an explicit-source PS4 ELF now scans, hashes, copies,
+  and readback-verifies a save directory into immutable generations. Host tests
+  exercise the same native store and acquisition code. No PS4 runtime test or
+  automatic save discovery has been completed.
 
 ## Verification
 
@@ -41,8 +45,16 @@ CLI verification. `make -B ps4-storage-probe` linked an ELF requiring
 `libkernel_sys.sprx`, `libSceLibcInternal.sprx`, and `libSceNet.sprx`. This is a
 target build check only.
 
+`make native-test` passed the native store tests and two acquisition CLI
+roundtrips, including exact manifest generation IDs, file readback hashes,
+empty directories, idempotent repeats, distinct generations, symlink refusal,
+and source/destination overlap refusal. The OpenOrbis build of
+`build/orbissafe_native.elf` also linked against the same three shared libraries.
+Neither ELF has been run on a console.
+
 ## Open
 
-No console was accessed. The PS4 storage probe was not run on hardware. Native
-source acquisition, target filesystem behavior, firmware support, and actual
-console recovery remain unverified. USB/exFAT support is not claimed.
+No console was accessed. The PS4 storage probe and native acquisition ELF were
+not run on hardware. Save path discovery, target filesystem behavior, firmware
+support, and actual console recovery remain unverified. USB/exFAT support is not
+claimed.

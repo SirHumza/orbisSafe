@@ -12,9 +12,9 @@
     "semantic_hash": ""
   },
   "src/orbissafe.py": {
-    "mtime": 1796271825.3628445,
-    "seen": 1796283162.469293,
-    "ast_hash": "b07bf58630ac4579b88900e55ce9e2c0",
+    "mtime": 1796289057.732817,
+    "seen": 1796289119.5633368,
+    "ast_hash": "39be21c9c064283cb1480620953e5821",
     "semantic_hash": ""
   },
   "tests/check_storage_probe.py": {
@@ -60,15 +60,15 @@
     "semantic_hash": ""
   },
   "INSTALL.md": {
-    "mtime": 1796241293.016793,
-    "seen": 1796241516.6151192,
-    "ast_hash": "cc31aefd1a2f9d38954886ad06646ef2",
+    "mtime": 1796289068.9967995,
+    "seen": 1796289119.5633888,
+    "ast_hash": "1d99c79b1c894eb6c6e3f67d368a9f2a",
     "semantic_hash": ""
   },
   "PROGRESS.md": {
-    "mtime": 1796241293.0171838,
-    "seen": 1796241516.615121,
-    "ast_hash": "55eb376cb9e9ef3bfdd486510f8a9635",
+    "mtime": 1796289063.8724751,
+    "seen": 1796289119.563394,
+    "ast_hash": "3b517c86cac5006666408d3dd02a4917",
     "semantic_hash": ""
   },
   "Prompt.md": {
@@ -78,9 +78,9 @@
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1796241476.3638728,
-    "seen": 1796241516.615125,
-    "ast_hash": "8834fad6a96e24c04e2ad30507723e50",
+    "mtime": 1796289057.734293,
+    "seen": 1796289119.563403,
+    "ast_hash": "0d7ff876617c713a698806d43f55413b",
     "semantic_hash": ""
   },
   "docs/COLLECTION.md": {
@@ -90,15 +90,15 @@
     "semantic_hash": ""
   },
   "docs/M0.md": {
-    "mtime": 1796241293.0187593,
-    "seen": 1796241516.615129,
-    "ast_hash": "c3c032400a3109232925a34591259eb1",
+    "mtime": 1796288363.6205678,
+    "seen": 1796288577.285574,
+    "ast_hash": "2f76bc99764e31efc028d391595ed399",
     "semantic_hash": ""
   },
   "docs/M1.md": {
-    "mtime": 1796241293.0189974,
-    "seen": 1796241516.615131,
-    "ast_hash": "482610af0f297f394855a14706f16bcd",
+    "mtime": 1796288363.6210296,
+    "seen": 1796288577.285577,
+    "ast_hash": "4c7a53081e1e0d08b620413b7b3215a9",
     "semantic_hash": ""
   },
   "docs/M2_COMPILE.md": {
@@ -108,15 +108,15 @@
     "semantic_hash": ""
   },
   "docs/M2_STORAGE.md": {
-    "mtime": 1796241293.0194974,
-    "seen": 1796241516.615134,
-    "ast_hash": "df4241d6ef50176c9922f97ab69174b7",
+    "mtime": 1796288363.622322,
+    "seen": 1796288577.285581,
+    "ast_hash": "494e592947a71ae474b2961f57c9de03",
     "semantic_hash": ""
   },
   "docs/M3_HOST.md": {
-    "mtime": 1796241293.01971,
-    "seen": 1796241516.615136,
-    "ast_hash": "b15fbc04524041e86c0679cbc6204f06",
+    "mtime": 1796289057.7350018,
+    "seen": 1796289119.563433,
+    "ast_hash": "c46da8c7b6928d54e547de063eb024f4",
     "semantic_hash": ""
   },
   "docs/PRIOR_ART.md": {
@@ -147,6 +147,60 @@
     "mtime": 1796274043.5231516,
     "seen": 1796283162.469248,
     "ast_hash": "5942138d92a6591595d193e9b5e0d5bf",
+    "semantic_hash": ""
+  },
+  "native/sha256.c": {
+    "mtime": 1796288242.67618,
+    "seen": 1796288577.285513,
+    "ast_hash": "6c3cc7fc11a12898e7580d60ac1965f2",
+    "semantic_hash": ""
+  },
+  "native/sha256.h": {
+    "mtime": 1796288242.5953403,
+    "seen": 1796288577.2855198,
+    "ast_hash": "ae571e57b3bb0188dd48cdb53efe6251",
+    "semantic_hash": ""
+  },
+  "native/store.c": {
+    "mtime": 1796288704.7998562,
+    "seen": 1796289119.563315,
+    "ast_hash": "8dc2c0a3da5cfb97a65f2b8637dea440",
+    "semantic_hash": ""
+  },
+  "native/store.h": {
+    "mtime": 1796288494.3798864,
+    "seen": 1796288577.285525,
+    "ast_hash": "1fd70bfb61cc67f5e17f55883621fe0e",
+    "semantic_hash": ""
+  },
+  "tests/test_native_store.c": {
+    "mtime": 1796288613.670077,
+    "seen": 1796288629.453608,
+    "ast_hash": "770b653c669d4fe4fc767b4b2b7cbf3b",
+    "semantic_hash": ""
+  },
+  "native/acquire.c": {
+    "mtime": 1796289208.3238044,
+    "seen": 1796289238.087722,
+    "ast_hash": "0f6711eec2f499fb779c330ea5b7f44c",
+    "semantic_hash": ""
+  },
+  "tests/test_native_acquire.py": {
+    "mtime": 1796289111.055757,
+    "seen": 1796289119.563361,
+    "ast_hash": "9bc5833b9485a0863060a06a645d62d6",
+    "semantic_hash": ""
+  },
+  "tests/test_native_import.py": {
+    "mtime": 1796289057.7334404,
+    "seen": 1796289119.563366,
+    "ast_hash": "692532c6afd11b136fe206d60af0ea56",
+    "semantic_hash": ""
+  },
+  "docs/M2_NATIVE.md": {
+    "mtime": 1796289053.4193282,
+    "seen": 1796289119.563425,
+    "ast_hash": "68059ba8c77ed2e367f6b63bf8bd7ee2",
     "semantic_hash": ""
   }
 }

@@ -59,10 +59,29 @@ host-package: build/orbissafe.pyz
 build/orbissafe.pyz: src/orbissafe.py tools/make_host_package.py
 	$(PYTHON) tools/make_host_package.py src/orbissafe.py $@
 
-.PHONY: ps4-storage-probe
+.PHONY: ps4-storage-probe ps4-native-backup native-test
 ps4-storage-probe: build/storage_probe.elf
 
 build/storage_probe.elf: tools/storage_probe.c Makefile
 	@test -x "$(PS4_PAYLOAD_SDK)/bin/orbis-clang" || { echo "Set PS4_PAYLOAD_SDK to the installed SDK directory" >&2; exit 1; }
 	mkdir -p build
 	PS4_PAYLOAD_SDK="$(PS4_PAYLOAD_SDK)" "$(PS4_PAYLOAD_SDK)/bin/orbis-clang" $(PROBE_CFLAGS) $< -lkernel_sys -o $@
+
+native-test: build/test_native_store build/orbissafe-native-host
+	./build/test_native_store
+	ORBISSAFE_NATIVE_CLI=./build/orbissafe-native-host $(PYTHON) tests/test_native_acquire.py
+
+build/test_native_store: native/store.c native/store.h tests/test_native_store.c
+	mkdir -p build
+	$(CC) $(PROBE_CFLAGS) -Inative native/store.c tests/test_native_store.c -o $@
+
+build/orbissafe-native-host: native/acquire.c native/store.c native/sha256.c native/store.h native/sha256.h
+	mkdir -p build
+	$(CC) $(PROBE_CFLAGS) -Inative native/acquire.c native/store.c native/sha256.c -o $@
+
+ps4-native-backup: build/orbissafe_native.elf
+
+build/orbissafe_native.elf: native/acquire.c native/store.c native/sha256.c native/store.h native/sha256.h Makefile
+	@test -x "$(PS4_PAYLOAD_SDK)/bin/orbis-clang" || { echo "Set PS4_PAYLOAD_SDK to the installed SDK directory" >&2; exit 1; }
+	mkdir -p build
+	PS4_PAYLOAD_SDK="$(PS4_PAYLOAD_SDK)" "$(PS4_PAYLOAD_SDK)/bin/orbis-clang" $(PROBE_CFLAGS) -Inative native/acquire.c native/store.c native/sha256.c -lkernel_sys -o $@

@@ -1,9 +1,9 @@
 # orbisSafe
 
-Local-first save backup and verification utility for PS4 homebrew. The first
-workflow runs on a host and archives opaque save files. Native PS4 acquisition
-is a future milestone; no PS4, USB, filesystem durability, or firmware support is
-currently claimed.
+Local-first save backup and verification utility for PS4 homebrew. Host tooling
+archives opaque save files, and a native acquisition ELF copies an explicitly
+selected save directory into immutable, content-addressed generations. The ELF
+links against the OpenOrbis SDK; runtime behavior on a PS4 remains unverified.
 
 The tool preserves backup generations, refuses to overwrite an existing archive,
 and never applies data to a live save. Console, user, and title labels catch
@@ -48,6 +48,26 @@ For multiple titles, use an explicit JSON collection profile with
 `inventory` pages through hash-named generations, verifies each candidate, and
 never writes or deletes. The optional `diagnose` command accepts synthetic
 registry metadata only; it does not inspect a PS4 database.
+
+`import-generation GENERATION_DIR NEW_ARCHIVE` imports a completed native
+generation into the host ZIP format. It requires the directory name to match
+the canonical manifest hash, rechecks every file and directory through pinned
+descriptors, and preserves both the native generation and any existing archive.
+The resulting archive can be checked with `verify` and rehearsed with
+`stage-restore`.
+
+## Native acquisition build
+
+Build `build/orbissafe_native.elf` with `make ps4-native-backup
+PS4_PAYLOAD_SDK=/path/to/ps4-payload-sdk`. This mode accepts one explicit source
+directory, an existing private destination directory, and console/user/title
+labels. It preserves empty directories, rejects links and unsupported entries,
+checks for source changes, hashes copied files, verifies readback, and retains
+prior generations. The usage, storage layout, and test evidence are in
+[native acquisition notes](docs/M2_NATIVE.md). The native CLI does not enumerate
+PS4 saves or discover the active title. Do not run it against a live save until
+the target process access, filesystem semantics, and save quiescence have been
+validated on hardware.
 
 ## Safety boundary
 
