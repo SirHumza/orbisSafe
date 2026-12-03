@@ -13,12 +13,14 @@
 #include <inttypes.h>
 #include <limits.h>
 #include <stdint.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <time.h>
 #include <unistd.h>
 
 #ifndef O_CLOEXEC
@@ -608,8 +610,8 @@ static int verify_existing(int destfd, const char *generation,
     return 0;
 }
 
-static int acquire(const char *source, const char *destination, const char *console,
-                   const char *user, const char *title)
+static int acquire_fds(int sourcefd, int destfd, const char *console,
+                       const char *user, const char *title)
 {
     Snapshot before = {0}, after = {0};
     Buffer manifest = {0};
@@ -618,11 +620,7 @@ static int acquire(const char *source, const char *destination, const char *cons
     SHA256_CTX ctx;
     char generation[65];
     size_t i;
-    int sourcefd = -1, destfd = -1, result = -1;
-    sourcefd = open(source, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-    if (sourcefd < 0) return fail("open source directory");
-    destfd = open(destination, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-    if (destfd < 0) { fail("open destination directory"); goto done; }
+    int result = -1;
     {
         int overlap = paths_overlap(sourcefd, destfd);
         if (overlap != 0) {
@@ -641,11 +639,12 @@ static int acquire(const char *source, const char *destination, const char *cons
     if (make_manifest(&before, console, user, title, &manifest) != 0) { fail("build manifest"); goto done; }
     sha256_init(&ctx); sha256_update(&ctx, (const BYTE *)manifest.data, manifest.length); sha256_final(&ctx, snapshot_hash);
     hex_digest(snapshot_hash, generation);
-    if (native_store_begin(&store, destination, generation) != 0) {
+    if (native_store_begin_fd(&store, destfd, generation) != 0) {
         if (errno == EEXIST && verify_existing(destfd, generation, &before, &manifest) == 0) {
             printf("backup verified: generation=%s files=%lu dirs=%lu bytes=%" PRIu64 " (existing)\n",
                    generation, (unsigned long)before.file_count,
                    (unsigned long)before.directories.count, before.total);
+            fflush(stdout);
             result = 0;
             goto done;
         }
@@ -675,23 +674,182 @@ static int acquire(const char *source, const char *destination, const char *cons
     printf("backup verified: generation=%s files=%lu dirs=%lu bytes=%" PRIu64 "\n",
            generation, (unsigned long)before.file_count,
            (unsigned long)before.directories.count, before.total);
+    fflush(stdout);
     result = 0;
     goto done;
 abort:
     native_store_abort(store); store = NULL;
 done:
     if (store) native_store_abort(store);
-    if (sourcefd >= 0) close(sourcefd);
-    if (destfd >= 0) close(destfd);
     snapshot_free(&before); snapshot_free(&after); free(manifest.data);
     return result;
 }
 
+static int acquire(const char *source, const char *destination, const char *console,
+                   const char *user, const char *title)
+{
+    int sourcefd, destfd, result;
+    sourcefd = open(source, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (sourcefd < 0) return fail("open source directory");
+    destfd = open(destination, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (destfd < 0) { int e = errno; close(sourcefd); errno = e; return fail("open destination directory"); }
+    result = acquire_fds(sourcefd, destfd, console, user, title);
+    close(sourcefd);
+    close(destfd);
+    return result;
+}
+
+static int account_component(const char *s)
+{
+    size_t i, n = s ? strlen(s) : 0;
+    if (n != 8 && n != 16) return 0;
+    for (i = 0; i < n; ++i)
+        if (!((s[i] >= '0' && s[i] <= '9') ||
+              (s[i] >= 'a' && s[i] <= 'f') || (s[i] >= 'A' && s[i] <= 'F')))
+            return 0;
+    return 1;
+}
+
+static int title_component(const char *s)
+{
+    size_t i;
+    if (!s || strlen(s) != 9) return 0;
+    for (i = 0; i < 4; ++i)
+        if (!((s[i] >= 'A' && s[i] <= 'Z') || (s[i] >= 'a' && s[i] <= 'z')))
+            return 0;
+    for (; i < 9; ++i)
+        if (!(s[i] >= '0' && s[i] <= '9')) return 0;
+    return 1;
+}
+
+static int discover_exports(const char *root)
+{
+    int rootfd = open(root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    int rootcopy;
+    DIR *accounts;
+    struct dirent *account;
+    if (rootfd < 0) return fail("open selected export root");
+    rootcopy = openat(rootfd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (rootcopy < 0) { int e = errno; close(rootfd); errno = e; return fail("read export root"); }
+    accounts = fdopendir(rootcopy);
+    if (!accounts) { int e = errno; close(rootcopy); close(rootfd); errno = e; return fail("read export root"); }
+    puts("account_id\ttitle_id\tsource_directory");
+    while ((account = readdir(accounts)) != NULL) {
+        struct stat st;
+        int accountfd, titlecopy;
+        DIR *titles;
+        struct dirent *title;
+        if (!account_component(account->d_name) ||
+            fstatat(rootfd, account->d_name, &st, AT_SYMLINK_NOFOLLOW) != 0 || !S_ISDIR(st.st_mode))
+            continue;
+        accountfd = openat(rootfd, account->d_name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+        if (accountfd < 0) continue;
+        titlecopy = openat(accountfd, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (titlecopy < 0) { close(accountfd); continue; }
+        titles = fdopendir(titlecopy);
+        if (!titles) { close(titlecopy); close(accountfd); continue; }
+        while ((title = readdir(titles)) != NULL) {
+            int n;
+            if (!title_component(title->d_name) ||
+                fstatat(accountfd, title->d_name, &st, AT_SYMLINK_NOFOLLOW) != 0 || !S_ISDIR(st.st_mode))
+                continue;
+            n = printf("%s\t%s\t%s/%s/%s\n", account->d_name, title->d_name,
+                       root, account->d_name, title->d_name);
+            if (n < 0) { closedir(titles); close(accountfd); closedir(accounts); close(rootfd); return fail("write discovery results"); }
+        }
+        closedir(titles);
+        close(accountfd);
+    }
+    if (ferror(stdout)) { closedir(accounts); close(rootfd); errno = EIO; return fail("write discovery results"); }
+    closedir(accounts);
+    close(rootfd);
+    return 0;
+}
+
+static int capture_export(const char *root, const char *account, const char *title,
+                          const char *destination, const char *console)
+{
+    int rootfd, accountfd, sourcefd, destfd, result;
+    if (!account_component(account) || !title_component(title) || !valid_id(console)) {
+        errno = EINVAL; return fail("invalid export selection or console label");
+    }
+    rootfd = open(root, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (rootfd < 0) return fail("open selected export root");
+    accountfd = openat(rootfd, account, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    close(rootfd);
+    if (accountfd < 0) return fail("open selected account export");
+    sourcefd = openat(accountfd, title, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    close(accountfd);
+    if (sourcefd < 0) return fail("open selected title export");
+    destfd = open(destination, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (destfd < 0) { int e = errno; close(sourcefd); errno = e; return fail("open destination directory"); }
+    result = acquire_fds(sourcefd, destfd, console, account, title);
+    close(sourcefd);
+    close(destfd);
+    return result;
+}
+
+static volatile sig_atomic_t watch_stop;
+
+static void stop_watch(int signal_number)
+{
+    (void)signal_number;
+    watch_stop = 1;
+}
+
+static int watch_source(const char *source, const char *destination, const char *console,
+                        const char *user, const char *title, unsigned int interval)
+{
+    struct sigaction action;
+    memset(&action, 0, sizeof(action));
+    action.sa_handler = stop_watch;
+    sigemptyset(&action.sa_mask);
+    if (sigaction(SIGINT, &action, NULL) != 0 || sigaction(SIGTERM, &action, NULL) != 0)
+        return fail("install watch signal handlers");
+    while (!watch_stop) {
+        struct timespec delay = {(time_t)interval, 0};
+        if (acquire(source, destination, console, user, title) != 0)
+            return 1;
+        while (!watch_stop) {
+            if (nanosleep(&delay, &delay) == 0) break;
+            if (errno != EINTR) return fail("wait for next capture");
+        }
+    }
+    puts("watch stopped");
+    return 0;
+}
+
+static int parse_interval(const char *text, unsigned int *interval)
+{
+    char *end;
+    unsigned long value;
+    errno = 0;
+    value = strtoul(text, &end, 10);
+    if (errno || *text == '\0' || *end != '\0' || value < 1 || value > 3600)
+        return 0;
+    *interval = (unsigned int)value;
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
-    if (argc != 6 || !valid_id(argv[3]) || !valid_id(argv[4]) || !valid_id(argv[5])) {
-        fprintf(stderr, "usage: %s SOURCE_DIR DESTINATION CONSOLE_ID USER_ID TITLE_ID\n", argv[0]);
-        return 2;
+    unsigned int interval;
+    if (argc == 3 && strcmp(argv[1], "discover") == 0)
+        return discover_exports(argv[2]) == 0 ? 0 : 1;
+    if (argc == 7 && strcmp(argv[1], "capture-export") == 0)
+        return capture_export(argv[2], argv[3], argv[4], argv[5], argv[6]) == 0 ? 0 : 1;
+    if (argc == 8 && strcmp(argv[1], "watch") == 0 && parse_interval(argv[7], &interval)) {
+        if (!valid_id(argv[4]) || !valid_id(argv[5]) || !valid_id(argv[6]))
+            return 2;
+        return watch_source(argv[2], argv[3], argv[4], argv[5], argv[6], interval);
     }
-    return acquire(argv[1], argv[2], argv[3], argv[4], argv[5]) == 0 ? 0 : 1;
+    if (argc == 6 && valid_id(argv[3]) && valid_id(argv[4]) && valid_id(argv[5]))
+        return acquire(argv[1], argv[2], argv[3], argv[4], argv[5]) == 0 ? 0 : 1;
+    fprintf(stderr,
+            "usage:\n  %s SOURCE_DIR DESTINATION CONSOLE_ID USER_ID TITLE_ID\n"
+            "  %s discover EXPORT_ROOT\n"
+            "  %s capture-export EXPORT_ROOT ACCOUNT_ID TITLE_ID DESTINATION CONSOLE_ID\n"
+            "  %s watch SOURCE_DIR DESTINATION CONSOLE_ID USER_ID TITLE_ID INTERVAL_SECONDS\n",
+            argv[0], argv[0], argv[0], argv[0]);
+    return 2;
 }

@@ -12,9 +12,10 @@
   content and preserves empty directories while writing only to a new private
   host stage. No live save is modified.
 - **M2 native acquisition:** an explicit-source PS4 ELF now scans, hashes, copies,
-  and readback-verifies a save directory into immutable generations. Host tests
-  exercise the same native store and acquisition code. No PS4 runtime test or
-  automatic save discovery has been completed.
+  and readback-verifies a save directory into immutable generations. It can list
+  account/title directories in an exported tree, capture one selected title, and
+  repeat a listed backup with a clean signal stop. Host tests exercise the same
+  native store and acquisition code. No PS4 runtime test has been completed.
 
 ## Verification
 
@@ -22,7 +23,7 @@ On macOS Darwin 21.6.0 with CPython 3.14.7:
 
 ```text
 $ make test
-Ran 35 tests
+Ran 43 tests
 OK
 
 $ make storage-test
@@ -45,16 +46,18 @@ CLI verification. `make -B ps4-storage-probe` linked an ELF requiring
 `libkernel_sys.sprx`, `libSceLibcInternal.sprx`, and `libSceNet.sprx`. This is a
 target build check only.
 
-`make native-test` passed the native store tests and two acquisition CLI
+`make native-test` passed the native store tests and four acquisition CLI
 roundtrips, including exact manifest generation IDs, file readback hashes,
 empty directories, idempotent repeats, distinct generations, symlink refusal,
-and source/destination overlap refusal. The OpenOrbis build of
+source/destination overlap refusal, export-tree discovery, selected-title
+capture, and a signal-clean watch loop. The OpenOrbis build of
 `build/orbissafe_native.elf` also linked against the same three shared libraries.
 Neither ELF has been run on a console.
 
 ## Open
 
 No console was accessed. The PS4 storage probe and native acquisition ELF were
-not run on hardware. Save path discovery, target filesystem behavior, firmware
-support, and actual console recovery remain unverified. USB/exFAT support is not
-claimed.
+not run on hardware. Target save path discovery, target filesystem behavior,
+firmware support, and actual console recovery remain unverified. Discovery is
+limited to a caller-selected export tree; the live save database is never
+scanned. USB/exFAT support is not claimed.

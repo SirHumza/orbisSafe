@@ -16,6 +16,6 @@ jobs:
         with:
           python-version: '3.12'
       - name: Exercise backup, recovery and storage guarantees
-        run: make test storage-test copy-test host-package
+        run: make test storage-test copy-test native-test host-package
       - name: Run packaged CLI
         run: python3 build/orbissafe.pyz --help

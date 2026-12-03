@@ -68,6 +68,21 @@ int main(void)
     CHECK(exists(path));
     CHECK(native_store_begin(&store, root, "gen-1") < 0 && errno == EEXIST);
 
+    {
+        int dirfd = open(root, O_RDONLY | O_DIRECTORY);
+        CHECK(dirfd >= 0);
+        CHECK(native_store_begin_fd(&store, dirfd, "gen-fd") == 0);
+        CHECK(close(dirfd) == 0); /* Store owns its duplicate, not this fd. */
+        fd = native_store_open_new_file(store, "via-fd");
+        CHECK(fd >= 0 && write_all(fd, "fd", 2) == 0 && close(fd) == 0);
+        CHECK(native_store_write_manifest(store, manifest, sizeof(manifest) - 1) == 0);
+        CHECK(native_store_commit(store) == 0);
+    }
+    snprintf(path, sizeof(path), "%s/gen-fd/COMPLETE", root);
+    CHECK(exists(path));
+    snprintf(path, sizeof(path), "%s/gen-fd/files/via-fd", root);
+    CHECK(exists(path));
+
     CHECK(native_store_begin(&store, root, "gen-abort") == 0);
     fd = native_store_open_new_file(store, "partial");
     CHECK(fd >= 0 && close(fd) == 0);
@@ -108,6 +123,16 @@ int main(void)
     snprintf(path, sizeof(path), "%s/occupied/keep", root);
     CHECK(unlink(path) == 0);
     snprintf(path, sizeof(path), "%s/occupied", root);
+    CHECK(rmdir(path) == 0);
+    snprintf(path, sizeof(path), "%s/gen-fd/files/via-fd", root);
+    CHECK(unlink(path) == 0);
+    snprintf(path, sizeof(path), "%s/gen-fd/files", root);
+    CHECK(rmdir(path) == 0);
+    snprintf(path, sizeof(path), "%s/gen-fd/manifest.json", root);
+    CHECK(unlink(path) == 0);
+    snprintf(path, sizeof(path), "%s/gen-fd/COMPLETE", root);
+    CHECK(unlink(path) == 0);
+    snprintf(path, sizeof(path), "%s/gen-fd", root);
     CHECK(rmdir(path) == 0);
     CHECK(rmdir(root) == 0);
     puts("native store tests passed");

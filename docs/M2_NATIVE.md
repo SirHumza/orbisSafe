@@ -3,9 +3,11 @@
 ## Scope
 
 `build/orbissafe_native.elf` performs a backup from one explicitly supplied
-save directory. It does not enumerate save data, discover active titles, query
-system identity, suspend a game, or restore data. The labels are caller supplied
-and bind the generation manifest; they do not authenticate the console.
+save directory. It can also list account/title directories under a
+caller-selected export root and back up one selected title there. It does not
+inspect the live save database, discover the active title, query system
+identity, suspend a game, or restore data. The labels are caller supplied and
+bind the generation manifest; they do not authenticate the console.
 
 The native directory format is:
 
@@ -51,14 +53,21 @@ fixtures:
 make native-test
 ```
 
-The CLI invocation is:
+The CLI invocations are:
 
 ```text
 orbissafe_native.elf SOURCE_DIR DESTINATION CONSOLE_ID USER_ID TITLE_ID
+orbissafe_native.elf discover EXPORT_ROOT
+orbissafe_native.elf capture-export EXPORT_ROOT ACCOUNT_ID TITLE_ID DESTINATION CONSOLE_ID
+orbissafe_native.elf watch SOURCE_DIR DESTINATION CONSOLE_ID USER_ID TITLE_ID INTERVAL_SECONDS
 ```
 
-`SOURCE_DIR` must be a selected/exported directory. `DESTINATION` must already
-exist as an owner-only private directory. The operation never modifies its
-source. It refuses to overwrite a generation. USB/exFAT support and PS4 runtime
-support remain unverified until the build is exercised on hardware against a
-disposable save and destination.
+`discover` only reads directory names (8- or 16-hex account IDs and
+`AAAA00000`-shaped title IDs) under the export root and never follows symlinks.
+`capture-export` opens only the named account/title directories below that root.
+`watch` repeats a listed-directory backup at 1-3600 second intervals and stops
+cleanly on SIGINT/SIGTERM. `SOURCE_DIR` must be a selected/exported directory.
+`DESTINATION` must already exist as an owner-only private directory. The
+operation never modifies its source. It refuses to overwrite a generation.
+USB/exFAT support and PS4 runtime support remain unverified until the build is
+exercised on hardware against a disposable save and destination.

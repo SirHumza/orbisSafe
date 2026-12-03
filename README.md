@@ -64,10 +64,16 @@ directory, an existing private destination directory, and console/user/title
 labels. It preserves empty directories, rejects links and unsupported entries,
 checks for source changes, hashes copied files, verifies readback, and retains
 prior generations. The usage, storage layout, and test evidence are in
-[native acquisition notes](docs/M2_NATIVE.md). The native CLI does not enumerate
-PS4 saves or discover the active title. Do not run it against a live save until
-the target process access, filesystem semantics, and save quiescence have been
-validated on hardware.
+[native acquisition notes](docs/M2_NATIVE.md).
+
+Three bounded helpers support an already-exported tree: `discover EXPORT_ROOT`
+lists `ACCOUNT_ID`/`TITLE_ID` directories without following symlinks,
+`capture-export EXPORT_ROOT ACCOUNT_ID TITLE_ID DESTINATION CONSOLE_ID` backs up
+one selected title, and `watch SOURCE_DIR DESTINATION CONSOLE_ID USER_ID TITLE_ID
+INTERVAL_SECONDS` repeats the listed backup until SIGINT or SIGTERM. None of
+them inspects the live save database or discovers the active title. Do not run
+any of them against a live save until the target process access, filesystem
+semantics, and save quiescence have been validated on hardware.
 
 ## Safety boundary
 

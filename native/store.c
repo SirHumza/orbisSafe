@@ -22,6 +22,9 @@
 #ifndef O_CLOEXEC
 #define O_CLOEXEC 0
 #endif
+#ifndef F_DUPFD_CLOEXEC
+#define F_DUPFD_CLOEXEC F_DUPFD
+#endif
 #ifndef O_NOFOLLOW
 #error "The native store requires O_NOFOLLOW"
 #endif
@@ -229,13 +232,33 @@ error:
 int native_store_begin(NativeStore **out, const char *destination,
                        const char *generation_id)
 {
-    struct stat st;
-    NativeStore *s;
-    int fd;
+    int fd, result;
     if (out == NULL || destination == NULL || !valid_generation_id(generation_id))
         return fail(EINVAL);
     *out = NULL;
     fd = open(destination, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0)
+        return -1;
+    result = native_store_begin_fd(out, fd, generation_id);
+    if (result != 0) {
+        int saved = errno;
+        close(fd);
+        return fail(saved);
+    }
+    close(fd);
+    return 0;
+}
+
+int native_store_begin_fd(NativeStore **out, int destination_fd,
+                          const char *generation_id)
+{
+    struct stat st;
+    NativeStore *s;
+    int fd;
+    if (out == NULL || destination_fd < 0 || !valid_generation_id(generation_id))
+        return fail(EINVAL);
+    *out = NULL;
+    fd = fcntl(destination_fd, F_DUPFD_CLOEXEC, 0);
     if (fd < 0)
         return -1;
     if (fstat(fd, &st) != 0) {
