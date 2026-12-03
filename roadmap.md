@@ -1,4 +1,4 @@
-# orbisSafe — roadmap
+# orbisSafe backup roadmap
 
 Rule: a milestone is done when its exit criteria have reproducible evidence, not
 when code exists. Keep backup and recovery operations non-destructive.

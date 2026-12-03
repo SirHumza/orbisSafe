@@ -1,4 +1,4 @@
-# orbisSafe — build brief
+# orbisSafe: automatic PS4 save backups
 
 ## Mission
 

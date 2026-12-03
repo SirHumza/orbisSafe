@@ -1,4 +1,4 @@
-# orbisSafe — research notes
+# Design decisions and unknowns
 
 **Historical archive:** the notes below were written for the former credential/config
 scanner concept. That concept was superseded by the save-backup product plan on

@@ -1,0 +1,152 @@
+{
+  "src/copy_pump.c": {
+    "mtime": 1796241293.0221536,
+    "seen": 1796241516.615084,
+    "ast_hash": "e74814d4d3e91c8d171a28371b055f3b",
+    "semantic_hash": ""
+  },
+  "src/copy_pump.h": {
+    "mtime": 1796241293.0225313,
+    "seen": 1796241516.615096,
+    "ast_hash": "4b5d54e80ecafa7911d8e5b53a6cca16",
+    "semantic_hash": ""
+  },
+  "src/orbissafe.py": {
+    "mtime": 1796271825.3628445,
+    "seen": 1796283162.469293,
+    "ast_hash": "b07bf58630ac4579b88900e55ce9e2c0",
+    "semantic_hash": ""
+  },
+  "tests/check_storage_probe.py": {
+    "mtime": 1796241293.0240757,
+    "seen": 1796241516.615104,
+    "ast_hash": "508c24258180bb1d00ccfbc6a5bbd0ee",
+    "semantic_hash": ""
+  },
+  "tests/test_backup.py": {
+    "mtime": 1796275020.970975,
+    "seen": 1796283162.469305,
+    "ast_hash": "c536855e7cb8277face9999606b1b901",
+    "semantic_hash": ""
+  },
+  "tests/test_collection.py": {
+    "mtime": 1796241293.0247502,
+    "seen": 1796241516.615108,
+    "ast_hash": "e40f1f4995636f5cd853559252ac349a",
+    "semantic_hash": ""
+  },
+  "tests/test_copy_pump.c": {
+    "mtime": 1796241293.024975,
+    "seen": 1796241516.6151109,
+    "ast_hash": "9c26c6958fe2c77ded77a3a9b55df3d5",
+    "semantic_hash": ""
+  },
+  "tools/make_host_package.py": {
+    "mtime": 1796241293.0254478,
+    "seen": 1796241516.615113,
+    "ast_hash": "8649b60007d64fe68a34fcc078039d03",
+    "semantic_hash": ""
+  },
+  "tools/storage_probe.c": {
+    "mtime": 1796241605.417947,
+    "seen": 1796241612.3012018,
+    "ast_hash": "6ddabb5cafa91b38df22b7d82c5d288c",
+    "semantic_hash": ""
+  },
+  "DOT_PROMPT.md": {
+    "mtime": 1796241510.8558733,
+    "seen": 1796241516.615117,
+    "ast_hash": "4fa75f40f0115fa0ed9358405907e7c3",
+    "semantic_hash": ""
+  },
+  "INSTALL.md": {
+    "mtime": 1796241293.016793,
+    "seen": 1796241516.6151192,
+    "ast_hash": "cc31aefd1a2f9d38954886ad06646ef2",
+    "semantic_hash": ""
+  },
+  "PROGRESS.md": {
+    "mtime": 1796241293.0171838,
+    "seen": 1796241516.615121,
+    "ast_hash": "55eb376cb9e9ef3bfdd486510f8a9635",
+    "semantic_hash": ""
+  },
+  "Prompt.md": {
+    "mtime": 1796241293.0176175,
+    "seen": 1796241516.615123,
+    "ast_hash": "26f3c64cbd626e4b377b9b6731604dde",
+    "semantic_hash": ""
+  },
+  "README.md": {
+    "mtime": 1796241476.3638728,
+    "seen": 1796241516.615125,
+    "ast_hash": "8834fad6a96e24c04e2ad30507723e50",
+    "semantic_hash": ""
+  },
+  "docs/COLLECTION.md": {
+    "mtime": 1796241293.018544,
+    "seen": 1796241516.615127,
+    "ast_hash": "fe7c8d9fdf24b44770d477a1ec70c603",
+    "semantic_hash": ""
+  },
+  "docs/M0.md": {
+    "mtime": 1796241293.0187593,
+    "seen": 1796241516.615129,
+    "ast_hash": "c3c032400a3109232925a34591259eb1",
+    "semantic_hash": ""
+  },
+  "docs/M1.md": {
+    "mtime": 1796241293.0189974,
+    "seen": 1796241516.615131,
+    "ast_hash": "482610af0f297f394855a14706f16bcd",
+    "semantic_hash": ""
+  },
+  "docs/M2_COMPILE.md": {
+    "mtime": 1796263506.2278347,
+    "seen": 1796283162.4693692,
+    "ast_hash": "3707d7924d9a468e4b0c8ffd677b496f",
+    "semantic_hash": ""
+  },
+  "docs/M2_STORAGE.md": {
+    "mtime": 1796241293.0194974,
+    "seen": 1796241516.615134,
+    "ast_hash": "df4241d6ef50176c9922f97ab69174b7",
+    "semantic_hash": ""
+  },
+  "docs/M3_HOST.md": {
+    "mtime": 1796241293.01971,
+    "seen": 1796241516.615136,
+    "ast_hash": "b15fbc04524041e86c0679cbc6204f06",
+    "semantic_hash": ""
+  },
+  "docs/PRIOR_ART.md": {
+    "mtime": 1796241293.0201244,
+    "seen": 1796241516.615138,
+    "ast_hash": "a07d817124980c989a616321fe5b527b",
+    "semantic_hash": ""
+  },
+  "plan.md": {
+    "mtime": 1796276140.929987,
+    "seen": 1796283162.469387,
+    "ast_hash": "5c492cfa40ce1917c95d4b468c651235",
+    "semantic_hash": ""
+  },
+  "research.md": {
+    "mtime": 1796241293.0208557,
+    "seen": 1796241516.6151428,
+    "ast_hash": "53e3685a0d4562a0ee66562f6b17bc74",
+    "semantic_hash": ""
+  },
+  "roadmap.md": {
+    "mtime": 1796241293.0215504,
+    "seen": 1796241516.615145,
+    "ast_hash": "a37d0ab00499fa31189515b3fb241ce8",
+    "semantic_hash": ""
+  },
+  ".github/workflows/host.yml": {
+    "mtime": 1796274043.5231516,
+    "seen": 1796283162.469248,
+    "ast_hash": "5942138d92a6591595d193e9b5e0d5bf",
+    "semantic_hash": ""
+  }
+}

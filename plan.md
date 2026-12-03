@@ -50,3 +50,20 @@ research remains in [research.md](research.md) as historical context only.
 Milestone details and evidence gates live in [roadmap.md](roadmap.md). Host tests,
 compile checks, and synthetic probes must be labeled as such. Console support is
 claimed only after physical validation on the stated firmware and storage setup.
+
+## Implementation evidence
+
+The host CLI creates immutable generations and restores into a private staging
+directory. A real CLI round trip preserved 512,000 bytes. Format v2 also
+preserves empty directories. Changing only a directory produced one new
+generation, and both generations restored independently. The current reader
+also restored file content from a v1 archive created by the earlier CLI.
+The host suite passed 35 tests on macOS.
+
+The PS4 storage probe links with `make ps4-storage-probe` and
+`libkernel_sys.sprx`. See [the build instructions](docs/M2_COMPILE.md).
+Physical storage semantics, native acquisition, and console recovery remain
+open. For the first console recovery check, use a disposable save and a
+separate verified backup. Record the firmware, destination filesystem,
+recovered file hashes, and whether the game can load the recovered save.
+A host staging check cannot establish the last condition.
